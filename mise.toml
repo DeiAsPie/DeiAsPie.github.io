@@ -2,3 +2,15 @@
 node = "22"
 hugo-extended = "0.162.1"
 python = "3.13"
+
+[tasks.check]
+description = "Run the fast checks: the same seven checks as the pre-push hook, without the browser audits"
+run = [
+  "npm run build",
+  "node scripts/check_css_size.js",
+  "npm run size:images:check",
+  "npm run lint:content",
+  "npm run lint:markdown",
+  "npm run lint",
+  "pytest -q",
+]
