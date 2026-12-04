@@ -290,6 +290,24 @@ function resolveInternalLink(url, baseDir) {
 }
 
 /**
+ * Check that text is a real calendar date in YYYY-MM-DD form
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isCalendarDate(text) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return false;
+  }
+  const [year, month, day] = text.split("-").map(Number);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+}
+
+/**
  * Check front matter
  * @param {Object} frontMatter
  * @returns {Object[]}
@@ -336,25 +354,11 @@ function checkFrontMatter(frontMatter, rawContent = "") {
     }
 
     if (rawDateText) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(rawDateText)) {
-        const [year, month, day] = rawDateText.split("-").map(Number);
-        const d = new Date(Date.UTC(year, month - 1, day));
-        isValid =
-          d.getUTCFullYear() === year &&
-          d.getUTCMonth() === month - 1 &&
-          d.getUTCDate() === day;
-      }
+      isValid = isCalendarDate(rawDateText);
     } else if (rawReviewDate instanceof Date) {
       isValid = !Number.isNaN(rawReviewDate.getTime());
     } else if (typeof rawReviewDate === "string") {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(rawReviewDate)) {
-        const [year, month, day] = rawReviewDate.split("-").map(Number);
-        const d = new Date(Date.UTC(year, month - 1, day));
-        isValid =
-          d.getUTCFullYear() === year &&
-          d.getUTCMonth() === month - 1 &&
-          d.getUTCDate() === day;
-      }
+      isValid = isCalendarDate(rawReviewDate);
     }
     if (!isValid) {
       issues.push({

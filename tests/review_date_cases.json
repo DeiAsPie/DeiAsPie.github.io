@@ -1,0 +1,133 @@
+{
+  "description": "Shared review date cases. Each case gives the front matter input (key, value, publishDate), and the expected result for the content lint (lint.error) and the stale-review watchdog (watchdog). Dates are YYYY-MM-DD and are written unquoted.",
+  "cases": [
+    {
+      "id": "valid-camel-case",
+      "name": "valid review date, camel-case key",
+      "key": "lastReviewed",
+      "value": "2026-08-15",
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
+        "sourceField": "lastReviewed",
+        "warning": false
+      }
+    },
+    {
+      "id": "valid-lowercase-key",
+      "name": "valid review date, lowercase key",
+      "key": "lastreviewed",
+      "value": "2026-08-15",
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
+        "sourceField": "lastReviewed",
+        "warning": false
+      }
+    },
+    {
+      "id": "valid-end-of-february",
+      "name": "valid last day of February (2026-02-28)",
+      "key": "lastReviewed",
+      "value": "2026-02-28",
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-28",
+        "sourceField": "lastReviewed",
+        "warning": false
+      }
+    },
+    {
+      "id": "valid-leap-day",
+      "name": "valid leap day (2028-02-29)",
+      "key": "lastReviewed",
+      "value": "2028-02-29",
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2028-02-29",
+        "sourceField": "lastReviewed",
+        "warning": false
+      }
+    },
+    {
+      "id": "invalid-february-31-unquoted",
+      "name": "calendar-invalid review date (2026-02-31), unquoted YAML rollover, valid publish date",
+      "key": "lastReviewed",
+      "value": "2026-02-31",
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true
+      }
+    },
+    {
+      "id": "invalid-april-31-lowercase-key",
+      "name": "calendar-invalid review date (2026-04-31), lowercase key, valid publish date",
+      "key": "lastreviewed",
+      "value": "2026-04-31",
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true
+      }
+    },
+    {
+      "id": "invalid-review-invalid-publish",
+      "name": "calendar-invalid review date and calendar-invalid publish date",
+      "key": "lastReviewed",
+      "value": "2026-02-31",
+      "publishDate": "2026-02-31",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": false,
+        "effectiveDate": null,
+        "sourceField": null,
+        "warning": true
+      }
+    },
+    {
+      "id": "missing-review-date",
+      "name": "no review date key, valid publish date",
+      "key": null,
+      "value": null,
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": false
+      }
+    }
+  ]
+}
