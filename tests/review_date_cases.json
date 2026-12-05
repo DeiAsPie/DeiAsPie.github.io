@@ -529,6 +529,60 @@
         "warning": false,
         "invalidDates": []
       }
+    },
+    {
+      "id": "invalid-time-part-with-zone",
+      "name": "review date with a time part and a zone letter (2026-08-15T10:00:00Z), valid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-08-15T10:00:00Z"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-08-15T10:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-basic-form-date",
+      "name": "review date in basic form (20260815, no dashes), valid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "20260815"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "20260815"
+          }
+        ]
+      }
     }
   ]
 }

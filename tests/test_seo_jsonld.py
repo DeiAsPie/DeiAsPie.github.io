@@ -204,6 +204,17 @@ class TestSeoJsonLd(unittest.TestCase):
         finally:
             _cleanup_fixture()
 
+    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(self):
+        """Verify the SEO output emits the calendar date of a review date with a time part. This pins the current SEO partial; the watchdog and the lint reject the time part."""
+        _write_key_pages({"time-part": ["lastReviewed: 2026-08-15T10:00:00Z"]})
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(_date_modified(tmp_dest, "time-part"), "2026-08-15")
+        finally:
+            _cleanup_fixture()
+
 
 if __name__ == "__main__":
     unittest.main()
