@@ -341,6 +341,46 @@ class TestStaleReviews(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["effective_date"], "2026-03-10")
 
+    def test_cli_lists_time_part_review_date_with_its_page_and_key(self):
+        """Verify the CLI warns about and lists a review date with a time part, and uses the publish date."""
+        index_file = self._create_bundle(
+            "time-part",
+            "---\ntitle: Time Part\ndate: 2026-07-01\nlastReviewed: 2026-08-15T10:00:00Z\n---\nBody text\n",
+        )
+        base = [
+            sys.executable,
+            str(ROOT / "scripts" / "check_stale_reviews.py"),
+            "--content-dir",
+            str(self.rec_dir),
+            "--reference-date",
+            self.ref_date.isoformat(),
+        ]
+        proc = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(f"Warning: invalid date '2026-08-15T10:00:00Z' in {index_file}", proc.stderr)
+        self.assertIn(f"| `{index_file}` | lastReviewed | 2026-08-15T10:00:00Z |", proc.stdout)
+
+        as_json = subprocess.run([*base, "--json"], capture_output=True, text=True)
+        self.assertEqual(as_json.returncode, 0, as_json.stderr)
+        self.assertEqual(
+            json.loads(as_json.stdout)["invalid_dates"],
+            [{"file": str(index_file), "key": "lastReviewed", "value": "2026-08-15T10:00:00Z"}],
+        )
+
+    def test_review_date_with_a_trailing_yaml_comment_is_still_a_calendar_date(self):
+        """Verify a YAML comment after a calendar review date does not make the watchdog reject it."""
+        self._create_bundle(
+            "commented",
+            "---\ntitle: Commented\ndate: 2024-01-01\nlastReviewed: 2026-08-15 # reviewed\n---\nBody text\n",
+        )
+        with contextlib.redirect_stderr(io.StringIO()):
+            scan = check_stale_reviews.scan_recommendations(
+                self.rec_dir, current_date=self.ref_date, threshold_days=90
+            )
+        self.assertEqual(scan.invalid_dates, [])
+        self.assertEqual(scan.entries[0]["effective_date"], "2026-08-15")
+        self.assertEqual(scan.entries[0]["source_field"], "lastReviewed")
+
 
 if __name__ == "__main__":
     unittest.main()

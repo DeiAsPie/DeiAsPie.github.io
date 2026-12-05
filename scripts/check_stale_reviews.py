@@ -53,7 +53,8 @@ class ScanResult:
 def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, str]], str | None]:
     """
     Extracts ([(key, value), ...] review dates in listing order, publish_date) from front matter.
-    Values are YYYY-MM-DD strings. The review date key is read in any letter case.
+    A review date value is the whole value, minus a YAML comment, so extra text makes it invalid.
+    The publish date value is the first YYYY-MM-DD found. The review date key is read in any letter case.
     An unreadable file, or a file with no front matter, gives ([], None).
     """
     try:
@@ -76,10 +77,9 @@ def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, st
         key, _, rest = stripped.partition(":")
         key_lower = key.strip().lower()
         if key_lower == "lastreviewed":
-            val = rest.strip().strip("\"'")
-            m = DATE_PATTERN.search(val)
-            if m:
-                review_dates.append((key.strip(), m.group(1)))
+            val = rest.split("#", 1)[0].strip().strip("\"'")
+            if val:
+                review_dates.append((key.strip(), val))
         elif key_lower == "date":
             val = rest.strip().strip("\"'")
             m = DATE_PATTERN.search(val)
