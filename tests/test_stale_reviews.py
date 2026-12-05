@@ -1,4 +1,6 @@
+import contextlib
 import datetime
+import io
 import json
 import pathlib
 import sys
@@ -9,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_stale_reviews
+from review_date_cases import load_cases, render_page
 
 
 class TestStaleReviews(unittest.TestCase):
@@ -160,44 +163,26 @@ class TestStaleReviews(unittest.TestCase):
         self.assertEqual(data["total_scanned"], 1)
         self.assertEqual(data["overdue_count"], 1)
 
-    def test_lowercase_lastreviewed_key(self):
-        """Verify lowercase 'lastreviewed:' key is recognized identically to 'lastReviewed:'."""
-        self._create_bundle(
-            "lowercase-tool",
-            "---\ntitle: Lowercase Tool\ndate: 2024-01-01\nlastreviewed: 2026-08-15\n---\nBody text\n",
-        )
-        results = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
-        )
-        self.assertEqual(len(results), 1)
-        item = results[0]
-        self.assertEqual(item["source_field"], "lastReviewed")
-        self.assertEqual(item["effective_date"], "2026-08-15")
-        self.assertFalse(item["is_overdue"])
-
-    def test_invalid_date_logs_warning_and_falls_back(self):
-        """Verify invalid calendar date in lastReviewed logs warning and falls back to publish date."""
-        import io
-
-        self._create_bundle(
-            "invalid-date-tool",
-            "---\ntitle: Invalid Date Tool\ndate: 2026-07-01\nlastReviewed: 2026-02-31\n---\nBody text\n",
-        )
-        old_stderr = sys.stderr
-        sys.stderr = io.StringIO()
-        try:
-            results = check_stale_reviews.scan_recommendations(
-                self.rec_dir, current_date=self.ref_date, threshold_days=90
-            )
-            stderr_val = sys.stderr.getvalue()
-        finally:
-            sys.stderr = old_stderr
-
-        self.assertIn("Warning: invalid date", stderr_val)
-        self.assertEqual(len(results), 1)
-        item = results[0]
-        self.assertEqual(item["source_field"], "date")
-        self.assertEqual(item["effective_date"], "2026-07-01")
+    def test_shared_review_date_cases(self):
+        """Verify the watchdog result and warning for each shared review date case."""
+        for case in load_cases():
+            with self.subTest(case=case["id"]), tempfile.TemporaryDirectory() as tmp:
+                rec_dir = pathlib.Path(tmp)
+                bundle = rec_dir / case["id"]
+                bundle.mkdir()
+                (bundle / "index.md").write_text(render_page(case), encoding="utf-8")
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    results = check_stale_reviews.scan_recommendations(
+                        rec_dir, current_date=self.ref_date, threshold_days=90
+                    )
+                expected = case["watchdog"]
+                if expected["entry"]:
+                    self.assertEqual(len(results), 1)
+                    self.assertEqual(results[0]["effective_date"], expected["effectiveDate"])
+                    self.assertEqual(results[0]["source_field"], expected["sourceField"])
+                else:
+                    self.assertEqual(results, [])
+                self.assertEqual("Warning: invalid date" in err.getvalue(), expected["warning"])
 
     def test_review_watchdog_workflow_safe_null_and_single_scanner(self):
         """Verify review-watchdog.yml queries open issues and uses single scanner execution."""
