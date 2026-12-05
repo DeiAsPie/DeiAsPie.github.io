@@ -1,10 +1,12 @@
 import http.server
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import tomllib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -112,6 +114,27 @@ class TestFeedSourceSetting(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         html = (destination / "index.html").read_text(encoding="utf-8")
         self.assertIn(FIXTURE_TITLE, html)
+
+
+class TestFeedAddressInAllowedHosts(unittest.TestCase):
+    """The default feed address must fall under the remote host allow-list."""
+
+    def test_default_feed_address_matches_allowed_host_pattern(self):
+        config = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))
+        allowed = config["security"]["http"]["urls"]
+        channels = config["params"]["odysee"]["channels"]
+        partial = (ROOT / "layouts" / "partials" / "odysee-feed.html").read_text(
+            encoding="utf-8"
+        )
+        defaults = re.findall(r'"(https?://[^"]*%s)"', partial)
+        self.assertEqual(len(defaults), 1, defaults)
+        for channel in channels:
+            address = defaults[0] % channel
+            with self.subTest(channel=channel):
+                self.assertTrue(
+                    any(re.match(pattern, address) for pattern in allowed),
+                    f"{address} is not under {allowed}",
+                )
 
 
 if __name__ == "__main__":
