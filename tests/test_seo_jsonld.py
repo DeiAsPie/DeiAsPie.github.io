@@ -205,7 +205,7 @@ class TestSeoJsonLd(unittest.TestCase):
             _cleanup_fixture()
 
     def test_time_part_review_date_gives_the_calendar_date_in_dateModified(self):
-        """Verify a review date with a time part gives the calendar date in the SEO output (recorded before the watchdog change)."""
+        """Verify the SEO output emits the calendar date of a review date with a time part. This pins the current SEO partial; the watchdog and the lint reject the time part."""
         _write_key_pages({"time-part": ["lastReviewed: 2026-08-15T10:00:00Z"]})
         try:
             with tempfile.TemporaryDirectory() as tmp_dest:
