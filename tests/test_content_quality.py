@@ -16,6 +16,7 @@ const fs = require('fs');
 const { checkFrontMatter, lintFile } = require('./scripts/check_content_quality.js');
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 const isReviewIssue = (i) => i.type === 'frontmatter' && i.message.startsWith('Invalid lastReviewed date format');
+const isDuplicateIssue = (i) => i.type === 'frontmatter' && i.message.startsWith('Duplicate review date keys');
 const out = cases.map((c) => {
   const frontMatter = { title: 'Test', date: c.publishDate };
   for (const d of c.dates) frontMatter[d.key] = d.value;
@@ -23,6 +24,9 @@ const out = cases.map((c) => {
     id: c.id,
     oneValue: checkFrontMatter(frontMatter).filter(isReviewIssue).map((i) => i.message),
     file: lintFile(c.path).issues.filter(isReviewIssue).map((i) => i.message),
+    duplicateFrontMatter: checkFrontMatter(frontMatter).filter(isDuplicateIssue).map((i) => i.message),
+    duplicateFile: lintFile(c.path).issues.filter(isDuplicateIssue).map((i) => i.message),
+    filePath: lintFile(c.path).filePath,
   };
 });
 console.log(JSON.stringify(out));
@@ -52,6 +56,65 @@ class TestContentQualityReviewDateCases(unittest.TestCase):
                 expected = [EXPECTED_ERROR] if case["lint"]["error"] else []
                 self.assertEqual(results[case["id"]]["oneValue"], expected)
                 self.assertEqual(results[case["id"]]["file"], expected)
+
+    def test_lint_reports_duplicate_key_error_naming_both_spellings_and_the_file(self):
+        cases = load_cases()
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = []
+            for case in cases:
+                path = pathlib.Path(tmp, f"{case['id']}.md")
+                path.write_text(render_page(case), encoding="utf-8")
+                payload.append({**case, "path": str(path)})
+            proc = subprocess.run(
+                ["node", "-e", LINT_SCRIPT],
+                cwd=ROOT,
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        results = {r["id"]: r for r in json.loads(proc.stdout)}
+        for case in cases:
+            result = results[case["id"]]
+            spellings = case["lint"]["duplicateKeys"]
+            with self.subTest(case=case["id"]):
+                if not spellings:
+                    self.assertEqual(result["duplicateFrontMatter"], [])
+                    self.assertEqual(result["duplicateFile"], [])
+                    continue
+                self.assertEqual(len(result["duplicateFile"]), 1)
+                self.assertEqual(result["duplicateFrontMatter"], result["duplicateFile"])
+                for spelling in spellings:
+                    self.assertIn(f"'{spelling}'", result["duplicateFile"][0])
+                self.assertTrue(result["filePath"].endswith(f"{case['id']}.md"))
+
+    def test_lint_duplicate_key_message_reads_as_one_clear_sentence(self):
+        page = (
+            "---\ntitle: T\ndate: 2026-07-01\nlastReviewed: 2026-02-10\n"
+            "lastreviewed: 2026-03-10\n---\nBody text\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp, "index.md")
+            path.write_text(page, encoding="utf-8")
+            script = (
+                "const { lintFile } = require('./scripts/check_content_quality.js');"
+                "console.log(JSON.stringify(lintFile(process.argv[1]).issues));"
+            )
+            proc = subprocess.run(
+                ["node", "-e", script, str(path)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        issues = [i for i in json.loads(proc.stdout) if i["severity"] == "error"]
+        self.assertEqual(
+            [i["message"] for i in issues],
+            [
+                "Duplicate review date keys in front matter: 'lastReviewed' and 'lastreviewed'"
+                " (use one key, spelled lastReviewed)"
+            ],
+        )
 
 
 if __name__ == "__main__":

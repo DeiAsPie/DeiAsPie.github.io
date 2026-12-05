@@ -184,6 +184,67 @@ class TestStaleReviews(unittest.TestCase):
                     self.assertEqual(results, [])
                 self.assertEqual("Warning: invalid date" in err.getvalue(), expected["warning"])
 
+    def test_report_lists_each_invalid_review_date_with_its_path(self):
+        """Verify the watchdog report names the page path, key, and value of each invalid review date."""
+        for case in load_cases():
+            with self.subTest(case=case["id"]), tempfile.TemporaryDirectory() as tmp:
+                rec_dir = pathlib.Path(tmp)
+                bundle = rec_dir / case["id"]
+                bundle.mkdir()
+                index_file = bundle / "index.md"
+                index_file.write_text(render_page(case), encoding="utf-8")
+                invalid_dates = []
+                with contextlib.redirect_stderr(io.StringIO()):
+                    results = check_stale_reviews.scan_recommendations(
+                        rec_dir,
+                        current_date=self.ref_date,
+                        threshold_days=90,
+                        invalid_dates=invalid_dates,
+                    )
+                report = check_stale_reviews.format_markdown_report(
+                    results,
+                    threshold_days=90,
+                    current_date=self.ref_date,
+                    invalid_dates=invalid_dates,
+                )
+                expected = case["watchdog"]["invalidDates"]
+                if not expected:
+                    self.assertNotIn("Invalid review dates", report)
+                    continue
+                self.assertIn("Invalid review dates", report)
+                for entry in expected:
+                    row = f"| `{index_file}` | {entry['key']} | {entry['value']} |"
+                    self.assertIn(row, report)
+                self.assertEqual(report.count("| `" + str(index_file) + "` |"), len(expected))
+
+    def test_cli_lists_invalid_review_date_and_keeps_the_exit_code(self):
+        """Verify the CLI report lists an invalid review date and the exit code stays 0."""
+        import subprocess
+
+        index_file = self._create_bundle(
+            "bad-review",
+            "---\ntitle: Bad Review\ndate: 2026-09-01\nlastReviewed: 2026-02-31\n---\nBody text\n",
+        )
+        base = [
+            sys.executable,
+            str(ROOT / "scripts" / "check_stale_reviews.py"),
+            "--content-dir",
+            str(self.rec_dir),
+            "--reference-date",
+            self.ref_date.isoformat(),
+        ]
+        proc = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("Invalid review dates", proc.stdout)
+        self.assertIn(f"| `{index_file}` | lastReviewed | 2026-02-31 |", proc.stdout)
+
+        as_json = subprocess.run([*base, "--json"], capture_output=True, text=True)
+        self.assertEqual(as_json.returncode, 0)
+        self.assertEqual(
+            json.loads(as_json.stdout)["invalid_dates"],
+            [{"file": str(index_file), "key": "lastReviewed", "value": "2026-02-31"}],
+        )
+
     def test_review_watchdog_workflow_safe_null_and_single_scanner(self):
         """Verify review-watchdog.yml queries open issues and uses single scanner execution."""
         wf_path = ROOT / ".github" / "workflows" / "review-watchdog.yml"
