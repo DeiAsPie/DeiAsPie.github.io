@@ -75,6 +75,7 @@ TODO.md
 
 # Project-specific tool state
 .serena/
+.claude/settings.local.json
 playwright-report/
 test-results/
 todos/

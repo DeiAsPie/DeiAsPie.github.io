@@ -61,9 +61,9 @@ def pick_last_reviewed(review_dates):
     The canonical lastReviewed value wins when the page has more than one review date key.
     Without that key, the last listed value is used.
     """
-    # NOTE: Hugo does not give a stable winner between two non-canonical keys
-    # (for example LASTREVIEWED and LastReviewed). The watchdog keeps the last
-    # listed value. The site owner decides one rule before this function changes.
+    # Backstop only: the content lint rejects a page with two spellings of the key
+    # (scripts/check_content_quality.js), so no page should reach this rule.
+    # Hugo gives no stable winner between two non-canonical keys.
     for key, value in review_dates:
         if key == "lastReviewed":
             return value
@@ -78,9 +78,23 @@ def is_valid_date(value: str) -> bool:
     return True
 
 
-def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, threshold_days: int = 90):
+def display_path(file_path: pathlib.Path) -> str:
+    try:
+        return str(file_path.relative_to(ROOT))
+    except ValueError:
+        return str(file_path)
+
+
+def scan_recommendations(
+    rec_dir: pathlib.Path,
+    current_date: datetime.date,
+    threshold_days: int = 90,
+    invalid_dates: list | None = None,
+):
     """
     Scans rec_dir for index.md files and identifies stale reviews.
+    When invalid_dates is a list, each invalid review date is appended to it as
+    {"file", "key", "value"}, also for pages that the scan then leaves out.
     """
     results = []
     files = sorted(rec_dir.glob("**/index.md"))
@@ -88,9 +102,11 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
     for file_path in files:
         slug = str(file_path.parent.relative_to(rec_dir))
         review_dates, publish_date = parse_frontmatter_dates(file_path)
-        for _key, value in review_dates:
+        for key, value in review_dates:
             if not is_valid_date(value):
                 print(f"Warning: invalid date '{value}' in {file_path}", file=sys.stderr)
+                if invalid_dates is not None:
+                    invalid_dates.append({"file": display_path(file_path), "key": key, "value": value})
 
         last_reviewed = pick_last_reviewed(review_dates)
         source_field = "lastReviewed" if last_reviewed else ("date" if publish_date else None)
@@ -118,14 +134,9 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
         days_elapsed = (current_date - effective_date).days
         is_overdue = days_elapsed > threshold_days
 
-        try:
-            file_rel = str(file_path.relative_to(ROOT))
-        except ValueError:
-            file_rel = str(file_path)
-
         results.append({
             "slug": slug,
-            "file": file_rel,
+            "file": display_path(file_path),
             "last_reviewed": last_reviewed,
             "date": publish_date,
             "effective_date": effective_date_str,
@@ -137,7 +148,24 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
     return results
 
 
-def format_markdown_report(results, threshold_days: int, current_date: datetime.date) -> str:
+def format_invalid_dates_section(invalid_dates) -> list[str]:
+    if not invalid_dates:
+        return []
+    lines = [
+        "",
+        "### Invalid review dates",
+        "",
+        "These review dates are not calendar dates (YYYY-MM-DD). The watchdog does not use them. Fix each one.",
+        "",
+        "| Page | Key | Value |",
+        "|---|---|---|",
+    ]
+    for item in invalid_dates:
+        lines.append(f"| `{item['file']}` | {item['key']} | {item['value']} |")
+    return lines
+
+
+def format_markdown_report(results, threshold_days: int, current_date: datetime.date, invalid_dates=()) -> str:
     total = len(results)
     overdue = [r for r in results if r["is_overdue"]]
     overdue_count = len(overdue)
@@ -154,6 +182,7 @@ def format_markdown_report(results, threshold_days: int, current_date: datetime.
 
     if overdue_count == 0:
         lines.append(f"All recommendations have been reviewed within the {threshold_days}-day window.")
+        lines.extend(format_invalid_dates_section(invalid_dates))
         return "\n".join(lines) + "\n"
 
     lines.extend([
@@ -173,6 +202,7 @@ def format_markdown_report(results, threshold_days: int, current_date: datetime.
     lines.append(
         "_Note: To refresh an item, verify its recommendations and update `lastReviewed: YYYY-MM-DD` in its front matter._"
     )
+    lines.extend(format_invalid_dates_section(invalid_dates))
     return "\n".join(lines) + "\n"
 
 
@@ -223,11 +253,16 @@ def main():
 
     rec_dir = pathlib.Path(args.content_dir).resolve() if args.content_dir else REC_DIR
 
-    results = scan_recommendations(rec_dir, current_date=current_date, threshold_days=args.days)
+    invalid_dates = []
+    results = scan_recommendations(
+        rec_dir, current_date=current_date, threshold_days=args.days, invalid_dates=invalid_dates
+    )
     overdue = [r for r in results if r["is_overdue"]]
 
     if args.report_file:
-        report_content = format_markdown_report(results, threshold_days=args.days, current_date=current_date)
+        report_content = format_markdown_report(
+            results, threshold_days=args.days, current_date=current_date, invalid_dates=invalid_dates
+        )
         pathlib.Path(args.report_file).write_text(report_content, encoding="utf-8")
 
     if args.json:
@@ -237,10 +272,13 @@ def main():
             "total_scanned": len(results),
             "overdue_count": len(overdue),
             "overdue": overdue,
+            "invalid_dates": invalid_dates,
         }
         print(json.dumps(payload, indent=2))
     else:
-        report = format_markdown_report(results, threshold_days=args.days, current_date=current_date)
+        report = format_markdown_report(
+            results, threshold_days=args.days, current_date=current_date, invalid_dates=invalid_dates
+        )
         print(report, end="")
 
 

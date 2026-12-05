@@ -356,10 +356,23 @@ function checkFrontMatter(frontMatter, rawContent = "") {
     }
   }
 
-  // Check every optional review date key (any letter case), so an invalid value under either key is flagged
-  for (const key of Object.keys(frontMatter).filter((k) =>
+  // Two spellings of the review date key (for example lastReviewed and lastreviewed) are an error,
+  // so no rule has to choose a winner
+  const reviewDateKeys = Object.keys(frontMatter).filter((k) =>
     REVIEW_DATE_KEY.test(k),
-  )) {
+  );
+  if (reviewDateKeys.length > 1) {
+    const quoted = reviewDateKeys.map((k) => `'${k}'`);
+    const named = `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
+    issues.push({
+      type: "frontmatter",
+      severity: "error",
+      message: `Duplicate review date keys in front matter: ${named} (use one key, spelled lastReviewed)`,
+    });
+  }
+
+  // Check every optional review date key (any letter case), so an invalid value under either key is flagged
+  for (const key of reviewDateKeys) {
     const rawReviewDate = frontMatter[key];
     if (rawReviewDate === undefined || rawReviewDate === null) {
       continue;
