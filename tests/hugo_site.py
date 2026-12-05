@@ -7,11 +7,12 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import tomllib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
-LIVE_FEED_BASE = "https://odysee.com/$/rss/%s"
+LIVE_FEED_BASE = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))["params"]["odysee"]["feedBase"]
 HANDLE = "@DeiAsPie:1"
 
 

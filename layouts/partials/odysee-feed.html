@@ -2,7 +2,7 @@
 site.Params.odysee.channels, extracts, normalizes, sorts by pubDate desc, and
 returns top 6 items. */}} {{ $allItems := slice }} {{ $channels :=
 site.Params.odysee.channels | default slice }} {{ $cacheKey := now.Format
-"2006-01-02-15" }} {{ range $handle := $channels }} {{/* Feed address: HUGO_ODYSEE_FEED_BASE, then params.odysee.feedBase, then the live address. */}} {{ $feedBase := getenv "HUGO_ODYSEE_FEED_BASE" | default (site.Params.odysee.feedBase | default "https://odysee.com/$/rss/%s") }} {{ $url := printf $feedBase $handle }} {{ $opts := dict "key" (printf "%s-%s"
+"2006-01-02-15" }} {{/* Feed address: HUGO_ODYSEE_FEED_BASE, then params.odysee.feedBase (set in hugo.toml). */}} {{ $feedBase := getenv "HUGO_ODYSEE_FEED_BASE" | default site.Params.odysee.feedBase }} {{ if not $feedBase }} {{ errorf "Odysee feed address is not set: set params.odysee.feedBase in hugo.toml" }} {{ end }} {{ range $handle := $channels }} {{ $url := printf $feedBase $handle }} {{ $opts := dict "key" (printf "%s-%s"
 $url $cacheKey) }} {{ $res := "" }} {{ $tryRemote := try (resources.GetRemote
 $url $opts) }} {{ if $tryRemote.Err }} {{ errorf "Odysee fetch error for channel %s: %s" $handle $tryRemote.Err }} {{ else if $tryRemote.Value }} {{ $res =
 $tryRemote.Value }} {{ end }} {{ if $res }} {{ $content := $res.Content }} {{ if
