@@ -1,24 +1,18 @@
 import datetime
 import email.utils
 import http.server
-import pathlib
 import re
-import shutil
 import socket
-import tempfile
 import unittest
 
-from odysee_feed_site import (
+from hugo_site import (
     FEED_SETTING,
     HANDLE,
-    build_site,
-    copy_site,
+    ROOT,
+    FeedSiteTestCase,
     feed_test_config,
-    start_server,
-    stop_server,
 )
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 
 
@@ -75,19 +69,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class TestOdyseeFeedToday(unittest.TestCase):
+class TestOdyseeFeedToday(FeedSiteTestCase):
     """Pins today's feed behavior. Each test serves one reply and builds the site."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.server = start_server(_Handler)
-        cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
-        cls.site = copy_site()
-
-    @classmethod
-    def tearDownClass(cls):
-        stop_server(cls.server)
-        shutil.rmtree(cls.site, ignore_errors=True)
+    handler = _Handler
 
     def setUp(self):
         self.server.reply = (200, "application/xml", _rss())
@@ -96,10 +81,8 @@ class TestOdyseeFeedToday(unittest.TestCase):
         self.server.reply = (status, content_type, body.encode("utf-8"))
 
     def _build(self, timeout=None, feed_base=None):
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        return build_site(
-            self.site, work, feed_test_config(timeout=timeout),
+        return self.build_in_new_work_dir(
+            feed_test_config(timeout=timeout),
             {FEED_SETTING: feed_base or self.feed_base},
         )
 

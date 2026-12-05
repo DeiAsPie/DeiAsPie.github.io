@@ -1,21 +1,15 @@
 import http.server
-import pathlib
 import re
-import shutil
-import tempfile
 import tomllib
 import unittest
 
-from odysee_feed_site import (
+from hugo_site import (
     FEED_SETTING,
     HANDLE,
     LIVE_FEED_BASE,
     ROOT,
-    build_site,
-    copy_site,
+    FeedSiteTestCase,
     feed_test_config,
-    start_server,
-    stop_server,
 )
 
 FIXTURE_TITLE = "Feed source fixture item"
@@ -39,25 +33,14 @@ class _FixtureFeed(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class TestFeedSourceSetting(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.server = start_server(_FixtureFeed)
-        cls.fixture_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
-        cls.site = copy_site()
-
-    @classmethod
-    def tearDownClass(cls):
-        stop_server(cls.server)
-        shutil.rmtree(cls.site, ignore_errors=True)
+class TestFeedSourceSetting(FeedSiteTestCase):
+    handler = _FixtureFeed
 
     def _build(self, feed_base=None, env_extra=None):
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        return build_site(self.site, work, feed_test_config(feed_base=feed_base), env_extra)
+        return self.build_in_new_work_dir(feed_test_config(feed_base=feed_base), env_extra)
 
     def test_build_setting_sets_feed_address(self):
-        result, destination = self._build(env_extra={FEED_SETTING: self.fixture_base})
+        result, destination = self._build(env_extra={FEED_SETTING: self.feed_base})
         self.assertEqual(result.returncode, 0, result.stderr)
         html = (destination / "index.html").read_text(encoding="utf-8")
         self.assertIn(FIXTURE_TITLE, html)
@@ -71,7 +54,7 @@ class TestFeedSourceSetting(unittest.TestCase):
         self.assertIn(LIVE_FEED_BASE % HANDLE, result.stderr)
 
     def test_second_config_file_sets_feed_address(self):
-        result, destination = self._build(feed_base=self.fixture_base)
+        result, destination = self._build(feed_base=self.feed_base)
         self.assertEqual(result.returncode, 0, result.stderr)
         html = (destination / "index.html").read_text(encoding="utf-8")
         self.assertIn(FIXTURE_TITLE, html)

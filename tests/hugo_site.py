@@ -1,4 +1,4 @@
-"""Shared setup for the Odysee feed tests: a copy of the site, a local feed server, and one Hugo build."""
+"""Shared setup for the Hugo site tests: a copy of the site, a local feed server, and one Hugo build."""
 
 import http.server
 import os
@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
@@ -44,18 +45,21 @@ def stop_server(server):
     server.server_close()
 
 
+# The only parts of the repo that a Hugo build reads. Local tool state
+# (.claude, .mcp.json) is not in this list, so it never reaches a test site.
+# NOTE: add a new Hugo input folder (for example data or i18n) to SITE_PARTS.
+SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
+
+
 def copy_site():
-    """A copy of the repo with one empty content page, for feed builds."""
+    """A copy of the site parts of ROOT with one empty content page, for feed and tag page builds."""
     site = pathlib.Path(tempfile.mkdtemp())
-    shutil.copytree(
-        ROOT,
-        site,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(
-            ".git", ".claude", "content", "docs", "node_modules",
-            "public", "resources", "tests",
-        ),
-    )
+    for name in SITE_PARTS:
+        source = ROOT / name
+        if source.is_dir():
+            shutil.copytree(source, site / name)
+        elif source.is_file():
+            shutil.copy(source, site / name)
     (site / "content").mkdir()
     shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
     return site
@@ -80,3 +84,29 @@ def build_site(site, work, config_text, env_extra=None):
         check=False,
     )
     return result, destination
+
+
+class FeedSiteTestCase(unittest.TestCase):
+    """Base class: one local feed server and one site copy for all tests of a class.
+
+    A subclass sets handler to the request handler class of the server.
+    """
+
+    handler = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = start_server(cls.handler)
+        cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
+        cls.site = copy_site()
+
+    @classmethod
+    def tearDownClass(cls):
+        stop_server(cls.server)
+        shutil.rmtree(cls.site, ignore_errors=True)
+
+    def build_in_new_work_dir(self, config_text, env_extra=None):
+        """Build the site copy in a fresh work folder. Returns (CompletedProcess, destination)."""
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        return build_site(self.site, work, config_text, env_extra)

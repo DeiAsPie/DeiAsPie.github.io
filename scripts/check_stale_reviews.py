@@ -59,8 +59,11 @@ def parse_frontmatter_dates(file_path: pathlib.Path):
 def pick_last_reviewed(review_dates):
     """
     The canonical lastReviewed value wins when the page has more than one review date key.
-    Without that key, the last listed value is used. The spec has no rule for two other spellings.
+    Without that key, the last listed value is used.
     """
+    # NOTE: Hugo does not give a stable winner between two non-canonical keys
+    # (for example LASTREVIEWED and LastReviewed). The watchdog keeps the last
+    # listed value. The site owner decides one rule before this function changes.
     for key, value in review_dates:
         if key == "lastReviewed":
             return value
@@ -108,7 +111,6 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
                 except ValueError:
                     continue
             else:
-                # An invalid lastReviewed was already warned in the loop above.
                 if source_field == "date":
                     print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)
                 continue

@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+from hugo_site import ROOT, copy_site
+
 FIXTURE_DIR = ROOT / "content" / "recommendations" / "_test_tag_pages"
 
 # probe-case is spelled with different letter case on two articles: one tag.
@@ -54,15 +55,7 @@ def _build(articles):
 
 def _build_isolated(articles):
     """Build a copy of the repo whose only articles are the fixtures."""
-    site = pathlib.Path(tempfile.mkdtemp())
-    shutil.copytree(
-        ROOT,
-        site,
-        dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns(
-            ".git", "content", "node_modules", "public", "resources"
-        ),
-    )
+    site = copy_site()
     shutil.copytree(ROOT / "content" / "tags", site / "content" / "tags")
     _write_articles(articles, site / "content" / "recommendations" / "_test_tag_pages")
     destination = pathlib.Path(tempfile.mkdtemp())
