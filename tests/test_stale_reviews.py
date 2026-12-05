@@ -291,6 +291,44 @@ class TestStaleReviews(unittest.TestCase):
         self.assertEqual(scan.entries[0]["source_field"], "lastReviewed")
         self.assertEqual(scan.invalid_dates, [])
 
+    def _run_cli(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "check_stale_reviews.py"),
+                "--content-dir",
+                str(self.rec_dir),
+                "--reference-date",
+                self.ref_date.isoformat(),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_cli_skips_a_page_without_front_matter_and_keeps_the_exit_code(self):
+        """A page with no front matter is skipped without a warning; the exit code stays 0."""
+        self._create_bundle("no-front-matter", "Body text only\n")
+        self._create_bundle("dated", "---\ntitle: Dated\ndate: 2025-01-01\n---\nBody text\n")
+        proc = self._run_cli()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual([r["slug"] for r in json.loads(proc.stdout)["overdue"]], ["dated"])
+
+    def test_cli_skips_an_unreadable_page_with_a_warning_and_keeps_the_exit_code(self):
+        """A page that cannot be read (a directory, or bytes that are not UTF-8) is skipped with a warning."""
+        (self.rec_dir / "directory-page" / "index.md").mkdir(parents=True)
+        bad_bytes = self._create_bundle("bad-bytes", "")
+        bad_bytes.write_bytes(b"---\ntitle: \xff\xfe\n---\n")
+        self._create_bundle("dated", "---\ntitle: Dated\ndate: 2025-01-01\n---\nBody text\n")
+        proc = self._run_cli()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn(f"Warning: failed to read {self.rec_dir / 'directory-page' / 'index.md'}", proc.stderr)
+        self.assertIn(f"Warning: failed to read {bad_bytes}", proc.stderr)
+        self.assertEqual([r["slug"] for r in json.loads(proc.stdout)["overdue"]], ["dated"])
+
     def test_without_last_reviewed_the_last_listed_key_wins(self):
         """Without the canonical key, the last listed review date key is used, as in the base code."""
         self._create_bundle(

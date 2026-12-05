@@ -50,22 +50,23 @@ class ScanResult:
     invalid_dates: list[InvalidDate]
 
 
-def parse_frontmatter_dates(file_path: pathlib.Path):
+def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, str]], str | None]:
     """
     Extracts ([(key, value), ...] review dates in listing order, publish_date) from front matter.
     Values are YYYY-MM-DD strings. The review date key is read in any letter case.
+    An unreadable file, or a file with no front matter, gives ([], None).
     """
     try:
         text = file_path.read_text(encoding="utf-8")
     except Exception as exc:
         print(f"Warning: failed to read {file_path}: {exc}", file=sys.stderr)
-        return None, None
+        return [], None
 
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
-        return None, None
+        return [], None
 
-    review_dates = []
+    review_dates: list[tuple[str, str]] = []
     publish_date = None
 
     for line in lines[1:]:
