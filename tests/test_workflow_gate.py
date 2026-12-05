@@ -2,18 +2,12 @@ import pathlib
 import re
 import unittest
 
+from fast_checks_list import load_list
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS_DIR = ROOT / ".github" / "workflows"
 
-FAST_CHECK_COMMANDS = [
-    "npm run build",
-    "node scripts/check_css_size.js",
-    "npm run size:images:check",
-    "npm run lint:content",
-    "npm run lint:markdown",
-    "npm run lint",
-    "pytest -q",
-]
+FAST_CHECKS = load_list()
 
 JOB_KEY = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 
@@ -64,6 +58,15 @@ def has_run_line(block, command):
     return command in values
 
 
+def has_named_step(block, name, command):
+    """True when a step named name in block runs command."""
+    for step in re.split(r"^      - name:", block, flags=re.MULTILINE)[1:]:
+        step_name = step.split("\n", 1)[0].strip()
+        if step_name == name and has_run_line(step, command):
+            return True
+    return False
+
+
 def publish_if(block):
     match = re.search(r"^    if:[ \t]*(.*)$", block, re.MULTILINE)
     return match.group(1) if match else ""
@@ -99,11 +102,20 @@ class TestWorkflowGate(unittest.TestCase):
 
     def test_verify_runs_each_fast_check_as_whole_line(self):
         """Each fast-check command is a whole run: line in verify."""
-        for command in FAST_CHECK_COMMANDS:
+        for _, command in FAST_CHECKS:
             with self.subTest(command=command):
                 self.assertTrue(
                     has_run_line(self.verify, command),
                     f"verify must run {command!r} as a whole run: line",
+                )
+
+    def test_verify_names_each_fast_check_step(self):
+        """Each fast check is its own named step in verify, running its command."""
+        for name, command in FAST_CHECKS:
+            with self.subTest(name=name):
+                self.assertTrue(
+                    has_named_step(self.verify, name, command),
+                    f"verify must have step {name!r} running {command!r}",
                 )
 
     def test_verify_has_no_continue_on_error(self):

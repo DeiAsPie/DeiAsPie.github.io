@@ -7,6 +7,11 @@
     // Gitignored: agent tool state and planning artifacts, not repo content.
     ".serena",
     "docs",
+    // Symlinks that wt adds to each worktree root: shared planning notes,
+    // agent rules, and the glossary, not repo content. A clean clone does not have them.
+    ".scratch",
+    "AGENTS.md",
+    "GLOSSARY.md",
     // Gitignored Playwright output. A failing test writes error-context.md
     // files here, which would otherwise fail the lint and mask the real failure.
     "test-results",

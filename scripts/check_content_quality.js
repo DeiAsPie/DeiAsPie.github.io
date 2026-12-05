@@ -21,6 +21,8 @@ const matter = require("gray-matter");
 const CONTENT_DIRS = ["content"];
 
 const REQUIRED_FRONTMATTER = ["title", "date"];
+// Review date key, read in any letter case (Hugo folds the spellings into one key)
+const REVIEW_DATE_KEY = /^lastreviewed$/i;
 
 const HEADING_PATTERN = /^(#{1,6})\s+(.+)$/gm;
 const IMAGE_PATTERN = /<img[^>]*>/gi;
@@ -290,6 +292,41 @@ function resolveInternalLink(url, baseDir) {
 }
 
 /**
+ * Check that text is a real calendar date in YYYY-MM-DD form
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isCalendarDate(text) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return false;
+  }
+  const [year, month, day] = text.split("-").map(Number);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+}
+
+/**
+ * Read the raw text of the front matter line for one review date key
+ * @param {string} key exact key as written in the front matter
+ * @param {string} rawContent
+ * @returns {string|null}
+ */
+function rawReviewDateText(key, rawContent) {
+  if (!rawContent) {
+    return null;
+  }
+  const safeKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = rawContent.match(
+    new RegExp(`(?:^|\\n)\\s*${safeKey}:\\s*([^\\r\\n#]+)`),
+  );
+  return match ? match[1].trim().replace(/^['"]|['"]$/g, "") : null;
+}
+
+/**
  * Check front matter
  * @param {Object} frontMatter
  * @returns {Object[]}
@@ -319,42 +356,38 @@ function checkFrontMatter(frontMatter, rawContent = "") {
     }
   }
 
-  // Check optional lastReviewed date format
-  const rawReviewDate = frontMatter.lastReviewed ?? frontMatter.lastreviewed;
-  if (rawReviewDate !== undefined && rawReviewDate !== null) {
+  // Two spellings of the review date key (for example lastReviewed and lastreviewed) are an error,
+  // so no rule has to choose a winner
+  const reviewDateKeys = Object.keys(frontMatter).filter((k) =>
+    REVIEW_DATE_KEY.test(k),
+  );
+  if (reviewDateKeys.length > 1) {
+    const quoted = reviewDateKeys.map((k) => `'${k}'`);
+    const named = `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
+    issues.push({
+      type: "frontmatter",
+      severity: "error",
+      message: `Duplicate review date keys in front matter: ${named} (use one key, spelled lastReviewed)`,
+    });
+  }
+
+  // Check every optional review date key (any letter case), so an invalid value under either key is flagged
+  for (const key of reviewDateKeys) {
+    const rawReviewDate = frontMatter[key];
+    if (rawReviewDate === undefined || rawReviewDate === null) {
+      continue;
+    }
     let isValid = false;
 
-    // Check if raw front matter text contains lastReviewed to detect YAML Date coercion rollover
-    let rawDateText = null;
-    if (rawContent) {
-      const match = rawContent.match(
-        /(?:^|\n)\s*last[rR]eviewed:\s*([^\r\n#]+)/,
-      );
-      if (match) {
-        rawDateText = match[1].trim().replace(/^['"]|['"]$/g, "");
-      }
-    }
+    // Check the raw front matter line for this key to detect YAML Date coercion rollover
+    const rawDateText = rawReviewDateText(key, rawContent);
 
     if (rawDateText) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(rawDateText)) {
-        const [year, month, day] = rawDateText.split("-").map(Number);
-        const d = new Date(Date.UTC(year, month - 1, day));
-        isValid =
-          d.getUTCFullYear() === year &&
-          d.getUTCMonth() === month - 1 &&
-          d.getUTCDate() === day;
-      }
+      isValid = isCalendarDate(rawDateText);
     } else if (rawReviewDate instanceof Date) {
       isValid = !Number.isNaN(rawReviewDate.getTime());
     } else if (typeof rawReviewDate === "string") {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(rawReviewDate)) {
-        const [year, month, day] = rawReviewDate.split("-").map(Number);
-        const d = new Date(Date.UTC(year, month - 1, day));
-        isValid =
-          d.getUTCFullYear() === year &&
-          d.getUTCMonth() === month - 1 &&
-          d.getUTCDate() === day;
-      }
+      isValid = isCalendarDate(rawReviewDate);
     }
     if (!isValid) {
       issues.push({

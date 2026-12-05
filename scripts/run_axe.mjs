@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { findChromium, splitUrls } from "./browser_setup.mjs";
 
-// Support comma and whitespace separated lists
-const urls = (process.env.AXE_URLS || "")
-  .split(/[\s,]+/)
-  .map((s) => s.trim())
-  .filter((s) => s.length > 0);
+const urls = splitUrls(process.env.AXE_URLS);
 if (urls.length === 0) {
   console.error("No AXE_URLS provided");
   process.exit(2);
 }
 fs.mkdirSync("ci/axe", { recursive: true });
+
+let executablePath;
+try {
+  executablePath = await findChromium();
+} catch (err) {
+  console.error(`AXE audit stopped: ${err.message}`);
+  process.exit(1);
+}
 
 // Use Playwright + axe-core to avoid ChromeDriver version mismatches
 const { chromium } = await import("playwright");
@@ -31,7 +36,7 @@ if (!axeScriptPath) {
 }
 
 let failed = false;
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath });
 try {
   for (const url of urls) {
     const safe = url.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");

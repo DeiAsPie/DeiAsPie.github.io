@@ -1,0 +1,534 @@
+{
+  "description": "Shared review date cases. Each case gives the front matter review date lines in listing order (dates: key and value), the publish date, and the expected result for the content lint (lint.error) and the stale-review watchdog (watchdog). Dates are YYYY-MM-DD and are written unquoted. The lint.duplicateKeys list holds the spellings of the key in listing order when the page has more than one spelling, and is empty otherwise. A page with two spellings fails the lint even when every value is valid. The watchdog.invalidDates list holds each review date key and value that is not a calendar date; the watchdog report lists each one with the path of its page.",
+  "cases": [
+    {
+      "id": "valid-camel-case",
+      "name": "valid review date, camel-case key",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-08-15"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "valid-lowercase-key",
+      "name": "valid review date, lowercase key",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-08-15"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "valid-uppercase-key",
+      "name": "valid review date, all-caps key",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-08-15"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "valid-end-of-february",
+      "name": "valid last day of February (2026-02-28)",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-28"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-28",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "valid-leap-day",
+      "name": "valid leap day (2028-02-29)",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2028-02-29"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2028-02-29",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "invalid-february-31-unquoted",
+      "name": "calendar-invalid review date (2026-02-31), unquoted YAML rollover, valid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-april-31-lowercase-key",
+      "name": "calendar-invalid review date (2026-04-31), lowercase key, valid publish date",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-04-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastreviewed",
+            "value": "2026-04-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-uppercase-key",
+      "name": "calendar-invalid review date (2026-02-31), all-caps key, valid publish date",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "LASTREVIEWED",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-review-invalid-publish",
+      "name": "calendar-invalid review date and calendar-invalid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-02-31",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": false,
+        "effectiveDate": null,
+        "sourceField": null,
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "missing-review-date",
+      "name": "no review date key, valid publish date",
+      "dates": [],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "two-keys-both-valid",
+      "name": "two review date keys, both valid, camel-case listed first",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-03-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": ["lastReviewed", "lastreviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "two-keys-A",
+      "name": "order A: lastReviewed 2026-02-10 valid, then lastreviewed 2026-02-31 invalid",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": ["lastReviewed", "lastreviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastreviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-keys-B",
+      "name": "order B: lastreviewed 2026-02-10 valid, then lastReviewed 2026-02-31 invalid",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": ["lastreviewed", "lastReviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-keys-C",
+      "name": "order C: lastreviewed 2026-02-31 invalid, then lastReviewed 2026-02-10 valid",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-31"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": ["lastreviewed", "lastReviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastreviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-keys-D",
+      "name": "order D: lastReviewed 2026-02-31 invalid, then lastreviewed 2026-02-10 valid",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": ["lastReviewed", "lastreviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-keys-E",
+      "name": "order E: LASTREVIEWED 2026-02-31 invalid, then lastReviewed 2026-02-10 valid",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-31"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": ["LASTREVIEWED", "lastReviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "LASTREVIEWED",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-keys-F",
+      "name": "order F: LASTREVIEWED 2026-02-10 valid, then lastReviewed 2026-02-31 invalid",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": ["LASTREVIEWED", "lastReviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-02-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate-camel-and-lowercase",
+      "name": "two spellings of the key, lastReviewed and lastreviewed, both valid",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-03-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": ["lastReviewed", "lastreviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "duplicate-uppercase-and-mixed",
+      "name": "two spellings of the key, LASTREVIEWED and LastReviewed, both valid",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "LastReviewed",
+          "value": "2026-03-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": ["LASTREVIEWED", "LastReviewed"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-03-10",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "duplicate-three-spellings",
+      "name": "three spellings of the key, all valid",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-03-10"
+        },
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-04-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": ["lastReviewed", "lastreviewed", "LASTREVIEWED"]
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    }
+  ]
+}

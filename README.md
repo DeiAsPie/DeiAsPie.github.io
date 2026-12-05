@@ -215,7 +215,6 @@ OG image selection order:
 
 ### Future SEO ideas
 
-- Add `lastReviewed` for frequently updated guides.
 - Add `SoftwareApplication` schema for tool-specific recommendation pages (fields: name, operatingSystem, applicationCategory, offers).
 - Generate XML `news` or `courses` specific feeds if needed.
 - Add `sameAs` social profile links via site params.
