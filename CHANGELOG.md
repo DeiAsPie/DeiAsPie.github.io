@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.5.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.4.2...DeiAsPie.github.io-v3.5.0) (2026-12-05)
+
+
+### Features
+
+* **feed:** set the Odysee feed address from build settings ([c3d9d8d](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/c3d9d8df421c9a49c4f56bdfd8144c295ecffdc8))
+* **review-date:** read lastReviewed in any letter case, with one winner ([697f11e](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/697f11e1c23cd6e54ee2764df7afafe7a7dc2390))
+* **review-date:** reject two spellings of the review date key ([413ae63](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/413ae63320b51f1bf3afc455d48bfdd701393af1))
+
+
+### Bug Fixes
+
+* address the code review of the strong candidates ([3d8c91f](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/3d8c91f5bc9e839d4dbee0e4111367cd25d92e3b))
+* address the second and third code reviews ([8089049](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/8089049d5201673811a8b7b332198cf3e3fe89c9))
+* **audit:** share URL rule and Chromium setup across browser audits ([f7c8827](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/f7c88272a151d3fb1b0ef31fe3519c4998ea1f8d))
+* **feed:** include the feed address in the remote cache key ([cd5ec5e](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/cd5ec5e3f9926de4efd5082ba4ee8345618b046c))
+* **lint:** ignore the shared files that wt links into a worktree ([0ca3751](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/0ca375145572c0d78cbd3eab0d137f3fd65fdf79))
+* **lint:** lint tracked files only ([a2ae2d0](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/a2ae2d0a22e4852949d51752a352fd8087606859))
+* **review-date:** address code review 4 findings ([0ecb8fe](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/0ecb8fe35bb063b66ad5a8178640d9cd5b5aa6b2))
+* **watchdog:** skip a page with no readable front matter ([d69f682](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/d69f682a775339472031e8e0609743215efc5114))
+
+
+### Miscellaneous Chores
+
+* **mise:** add the check task ([d703410](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/d703410ebf4227b89aa549a63ee34501c94d56de))
+
 ## [3.4.2](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.4.1...DeiAsPie.github.io-v3.4.2) (2026-10-29)
 
 
