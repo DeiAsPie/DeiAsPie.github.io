@@ -12,10 +12,42 @@ import json
 import pathlib
 import re
 import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TypedDict
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REC_DIR = ROOT / "content" / "recommendations"
 DATE_PATTERN = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+class InvalidDate(TypedDict):
+    """A review date that is not a calendar date, with the page and key that hold it."""
+
+    file: str
+    key: str
+    value: str
+
+
+class ReviewEntry(TypedDict):
+    """The review state of one recommendation page."""
+
+    slug: str
+    file: str
+    last_reviewed: str | None
+    date: str | None
+    effective_date: str
+    source_field: str | None
+    days_elapsed: int
+    is_overdue: bool
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    """What a scan finds: one entry per dated page, and every invalid review date (also on pages left out)."""
+
+    entries: list[ReviewEntry]
+    invalid_dates: list[InvalidDate]
 
 
 def parse_frontmatter_dates(file_path: pathlib.Path):
@@ -89,14 +121,13 @@ def scan_recommendations(
     rec_dir: pathlib.Path,
     current_date: datetime.date,
     threshold_days: int = 90,
-    invalid_dates: list | None = None,
-):
+) -> ScanResult:
     """
     Scans rec_dir for index.md files and identifies stale reviews.
-    When invalid_dates is a list, each invalid review date is appended to it as
-    {"file", "key", "value"}, also for pages that the scan then leaves out.
+    Each invalid review date is listed in invalid_dates, also for pages that the scan then leaves out.
     """
-    results = []
+    results: list[ReviewEntry] = []
+    invalid_dates: list[InvalidDate] = []
     files = sorted(rec_dir.glob("**/index.md"))
 
     for file_path in files:
@@ -105,8 +136,7 @@ def scan_recommendations(
         for key, value in review_dates:
             if not is_valid_date(value):
                 print(f"Warning: invalid date '{value}' in {file_path}", file=sys.stderr)
-                if invalid_dates is not None:
-                    invalid_dates.append({"file": display_path(file_path), "key": key, "value": value})
+                invalid_dates.append({"file": display_path(file_path), "key": key, "value": value})
 
         last_reviewed = pick_last_reviewed(review_dates)
         source_field = "lastReviewed" if last_reviewed else ("date" if publish_date else None)
@@ -145,10 +175,14 @@ def scan_recommendations(
             "is_overdue": is_overdue,
         })
 
-    return results
+    return ScanResult(entries=results, invalid_dates=invalid_dates)
 
 
-def format_invalid_dates_section(invalid_dates) -> list[str]:
+def escape_table_cell(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+def format_invalid_dates_section(invalid_dates: Sequence[InvalidDate]) -> list[str]:
     if not invalid_dates:
         return []
     lines = [
@@ -161,11 +195,17 @@ def format_invalid_dates_section(invalid_dates) -> list[str]:
         "|---|---|---|",
     ]
     for item in invalid_dates:
-        lines.append(f"| `{item['file']}` | {item['key']} | {item['value']} |")
+        key, value = escape_table_cell(item["key"]), escape_table_cell(item["value"])
+        lines.append(f"| `{item['file']}` | {key} | {value} |")
     return lines
 
 
-def format_markdown_report(results, threshold_days: int, current_date: datetime.date, invalid_dates=()) -> str:
+def format_markdown_report(
+    results: Sequence[ReviewEntry],
+    threshold_days: int,
+    current_date: datetime.date,
+    invalid_dates: Sequence[InvalidDate] = (),
+) -> str:
     total = len(results)
     overdue = [r for r in results if r["is_overdue"]]
     overdue_count = len(overdue)
@@ -253,32 +293,26 @@ def main():
 
     rec_dir = pathlib.Path(args.content_dir).resolve() if args.content_dir else REC_DIR
 
-    invalid_dates = []
-    results = scan_recommendations(
-        rec_dir, current_date=current_date, threshold_days=args.days, invalid_dates=invalid_dates
+    scan = scan_recommendations(rec_dir, current_date=current_date, threshold_days=args.days)
+    overdue = [r for r in scan.entries if r["is_overdue"]]
+    report = format_markdown_report(
+        scan.entries, threshold_days=args.days, current_date=current_date, invalid_dates=scan.invalid_dates
     )
-    overdue = [r for r in results if r["is_overdue"]]
 
     if args.report_file:
-        report_content = format_markdown_report(
-            results, threshold_days=args.days, current_date=current_date, invalid_dates=invalid_dates
-        )
-        pathlib.Path(args.report_file).write_text(report_content, encoding="utf-8")
+        pathlib.Path(args.report_file).write_text(report, encoding="utf-8")
 
     if args.json:
         payload = {
             "audit_date": current_date.isoformat(),
             "threshold_days": args.days,
-            "total_scanned": len(results),
+            "total_scanned": len(scan.entries),
             "overdue_count": len(overdue),
             "overdue": overdue,
-            "invalid_dates": invalid_dates,
+            "invalid_dates": scan.invalid_dates,
         }
         print(json.dumps(payload, indent=2))
     else:
-        report = format_markdown_report(
-            results, threshold_days=args.days, current_date=current_date, invalid_dates=invalid_dates
-        )
         print(report, end="")
 
 

@@ -17,16 +17,21 @@ const { checkFrontMatter, lintFile } = require('./scripts/check_content_quality.
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 const isReviewIssue = (i) => i.type === 'frontmatter' && i.message.startsWith('Invalid lastReviewed date format');
 const isDuplicateIssue = (i) => i.type === 'frontmatter' && i.message.startsWith('Duplicate review date keys');
+const messages = (issues, keep) => issues.filter(keep).map((i) => i.message);
+const isError = (i) => i.severity === 'error';
 const out = cases.map((c) => {
   const frontMatter = { title: 'Test', date: c.publishDate };
   for (const d of c.dates) frontMatter[d.key] = d.value;
+  const frontMatterIssues = checkFrontMatter(frontMatter);
+  const lint = lintFile(c.path);
   return {
     id: c.id,
-    oneValue: checkFrontMatter(frontMatter).filter(isReviewIssue).map((i) => i.message),
-    file: lintFile(c.path).issues.filter(isReviewIssue).map((i) => i.message),
-    duplicateFrontMatter: checkFrontMatter(frontMatter).filter(isDuplicateIssue).map((i) => i.message),
-    duplicateFile: lintFile(c.path).issues.filter(isDuplicateIssue).map((i) => i.message),
-    filePath: lintFile(c.path).filePath,
+    oneValue: messages(frontMatterIssues, isReviewIssue),
+    file: messages(lint.issues, isReviewIssue),
+    duplicateFrontMatter: messages(frontMatterIssues, isDuplicateIssue),
+    duplicateFile: messages(lint.issues, isDuplicateIssue),
+    filePath: lint.filePath,
+    fileErrors: messages(lint.issues, isError),
   };
 });
 console.log(JSON.stringify(out));
@@ -56,6 +61,9 @@ class TestContentQualityReviewDateCases(unittest.TestCase):
                 expected = [EXPECTED_ERROR] if case["lint"]["error"] else []
                 self.assertEqual(results[case["id"]]["oneValue"], expected)
                 self.assertEqual(results[case["id"]]["file"], expected)
+                if not case["lint"]["error"] and not case["lint"]["duplicateKeys"]:
+                    # One spelling, valid or absent: the whole lint result for the page has no error
+                    self.assertEqual(results[case["id"]]["fileErrors"], [])
 
     def test_lint_reports_duplicate_key_error_naming_both_spellings_and_the_file(self):
         cases = load_cases()
