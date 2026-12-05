@@ -11,12 +11,6 @@
 
 set -e
 
-npm run build
-node scripts/check_css_size.js
-npm run size:images:check
-npm run lint:content
-npm run lint:markdown
-npm run lint
-pytest -q
+node scripts/run_fast_checks.js
 
 sh scripts/audit.sh
