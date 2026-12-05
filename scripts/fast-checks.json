@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Build site (production)",
+    "command": "npm run build"
+  },
+  {
+    "name": "Enforce CSS size budget",
+    "command": "node scripts/check_css_size.js"
+  },
+  {
+    "name": "Check image quality budgets",
+    "command": "npm run size:images:check"
+  },
+  {
+    "name": "Lint content quality",
+    "command": "npm run lint:content"
+  },
+  {
+    "name": "Lint markdown",
+    "command": "npm run lint:markdown"
+  },
+  {
+    "name": "Lint JavaScript",
+    "command": "npm run lint"
+  },
+  {
+    "name": "Run tests",
+    "command": "pytest -q"
+  }
+]
