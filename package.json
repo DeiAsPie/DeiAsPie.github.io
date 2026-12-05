@@ -30,7 +30,7 @@
     "build:css": "tailwindcss -i ./assets/css/main.css -o ./assets/gen/tailwind.css --minify",
     "dev": "hugo --minify --gc && hugo server --disableFastRender --ignoreCache --noHTTPCache",
     "lint:markdown": "markdownlint-cli2 \"**/*.md\"",
-    "lint": "biome check .",
+    "lint": "git ls-files -z | xargs -0 biome check --no-errors-on-unmatched",
     "lint:content": "node scripts/check_content_quality.js",
     "prebuild": "npm run build:css",
     "prepare": "husky",
