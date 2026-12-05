@@ -21,6 +21,8 @@ const matter = require("gray-matter");
 const CONTENT_DIRS = ["content"];
 
 const REQUIRED_FRONTMATTER = ["title", "date"];
+// Review date key, read in any letter case (Hugo folds the spellings into one key)
+const REVIEW_DATE_KEY = /^lastreviewed$/i;
 
 const HEADING_PATTERN = /^(#{1,6})\s+(.+)$/gm;
 const IMAGE_PATTERN = /<img[^>]*>/gi;
@@ -308,6 +310,22 @@ function isCalendarDate(text) {
 }
 
 /**
+ * Read the raw text of the front matter line for one review date key
+ * @param {string} key exact key as written in the front matter
+ * @param {string} rawContent
+ * @returns {string|null}
+ */
+function rawReviewDateText(key, rawContent) {
+  if (!rawContent) {
+    return null;
+  }
+  const match = rawContent.match(
+    new RegExp(`(?:^|\\n)\\s*${key}:\\s*([^\\r\\n#]+)`),
+  );
+  return match ? match[1].trim().replace(/^['"]|['"]$/g, "") : null;
+}
+
+/**
  * Check front matter
  * @param {Object} frontMatter
  * @returns {Object[]}
@@ -337,21 +355,18 @@ function checkFrontMatter(frontMatter, rawContent = "") {
     }
   }
 
-  // Check optional lastReviewed date format
-  const rawReviewDate = frontMatter.lastReviewed ?? frontMatter.lastreviewed;
-  if (rawReviewDate !== undefined && rawReviewDate !== null) {
+  // Check every optional review date key (any letter case), so an invalid value under either key is flagged
+  for (const key of Object.keys(frontMatter).filter((k) =>
+    REVIEW_DATE_KEY.test(k),
+  )) {
+    const rawReviewDate = frontMatter[key];
+    if (rawReviewDate === undefined || rawReviewDate === null) {
+      continue;
+    }
     let isValid = false;
 
-    // Check if raw front matter text contains lastReviewed to detect YAML Date coercion rollover
-    let rawDateText = null;
-    if (rawContent) {
-      const match = rawContent.match(
-        /(?:^|\n)\s*last[rR]eviewed:\s*([^\r\n#]+)/,
-      );
-      if (match) {
-        rawDateText = match[1].trim().replace(/^['"]|['"]$/g, "");
-      }
-    }
+    // Check the raw front matter line for this key to detect YAML Date coercion rollover
+    const rawDateText = rawReviewDateText(key, rawContent);
 
     if (rawDateText) {
       isValid = isCalendarDate(rawDateText);

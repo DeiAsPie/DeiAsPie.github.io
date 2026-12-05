@@ -13,7 +13,7 @@ def load_cases():
 def render_page(case):
     """Return the front matter and body of a page for one case, with values unquoted as written."""
     lines = ["---", "title: Review Date Case", f"date: {case['publishDate']}"]
-    if case["key"]:
-        lines.append(f"{case['key']}: {case['value']}")
+    for entry in case["dates"]:
+        lines.append(f"{entry['key']}: {entry['value']}")
     lines += ["---", "Body text", ""]
     return "\n".join(lines)

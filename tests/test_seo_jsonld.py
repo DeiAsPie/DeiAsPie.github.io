@@ -10,14 +10,45 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PUBLIC_DIR = ROOT / "public"
 FIXTURE_DIR = ROOT / "content" / "recommendations" / "_test_review_sample"
+KEYS_FIXTURE_DIR = ROOT / "content" / "recommendations" / "_test_review_keys"
+KEYS_PAGE = "---\ntitle: Test Review Keys\ndate: 2025-01-01\nlastmod: 2025-06-01\n{lines}description: Test fixture\n---\n# Test Review Keys\n"
 
 
 def _cleanup_fixture():
     if FIXTURE_DIR.exists():
         shutil.rmtree(FIXTURE_DIR, ignore_errors=True)
+    if KEYS_FIXTURE_DIR.exists():
+        shutil.rmtree(KEYS_FIXTURE_DIR, ignore_errors=True)
 
 
 atexit.register(_cleanup_fixture)
+
+
+def _write_key_pages(pages):
+    """Write one fixture page per slug. Each value is a list of review date lines, in listing order."""
+    _cleanup_fixture()
+    for slug, review_lines in pages.items():
+        page_dir = KEYS_FIXTURE_DIR / slug
+        page_dir.mkdir(parents=True, exist_ok=True)
+        lines = "".join(f"{line}\n" for line in review_lines)
+        (page_dir / "index.md").write_text(KEYS_PAGE.format(lines=lines), encoding="utf-8")
+
+
+def _build_site(destination):
+    return subprocess.run(
+        ["hugo", "--minify", "-d", str(destination)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _date_modified(destination, slug):
+    html = (pathlib.Path(destination) / "recommendations" / "_test_review_keys" / slug / "index.html").read_text(encoding="utf-8")
+    match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', html, re.DOTALL)
+    data = json.loads(match.group(1))
+    articles = [item for item in data.get("@graph", []) if item.get("@type") == "Article"]
+    return articles[0]["dateModified"]
 
 
 class TestSeoJsonLd(unittest.TestCase):
@@ -123,6 +154,52 @@ class TestSeoJsonLd(unittest.TestCase):
                     articles[0]["dateModified"],
                     "2026-09-01",
                     "dateModified should use lastmod when it is newer than lastReviewed (avoiding backdating)",
+                )
+        finally:
+            _cleanup_fixture()
+
+    def test_review_date_spellings_give_one_value(self):
+        """Verify every spelling of the review date key gives the same dateModified in the SEO output."""
+        spellings = {"camel": "lastReviewed", "lower": "lastreviewed", "upper": "LASTREVIEWED", "mixed": "LastReviewed"}
+        pages = {f"spell-{name}": [f"{key}: 2026-08-01"] for name, key in spellings.items()}
+        _write_key_pages(pages)
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                for name in spellings:
+                    with self.subTest(spelling=name):
+                        self.assertEqual(_date_modified(tmp_dest, f"spell-{name}"), "2026-08-01")
+        finally:
+            _cleanup_fixture()
+
+    def test_two_review_date_keys_in_both_listing_orders(self):
+        """Verify lastReviewed wins over lastreviewed in the SEO output, in both listing orders."""
+        pages = {
+            "pair-camel-first": ["lastReviewed: 2026-02-10", "lastreviewed: 2026-03-10"],
+            "pair-lower-first": ["lastreviewed: 2026-03-10", "lastReviewed: 2026-02-10"],
+        }
+        _write_key_pages(pages)
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                for slug in pages:
+                    with self.subTest(page=slug):
+                        self.assertEqual(_date_modified(tmp_dest, slug), "2026-02-10")
+        finally:
+            _cleanup_fixture()
+
+    def test_impossible_review_date_under_winning_key_fails_build(self):
+        """Verify an impossible lastReviewed date stops the Hugo build with the verified error."""
+        _write_key_pages({"invalid-winner": ["lastReviewed: 2026-02-31", "lastreviewed: 2026-02-10"]})
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(
+                    "error calling dateFormat: unable to parse date: 2026-02-31",
+                    proc.stdout + proc.stderr,
                 )
         finally:
             _cleanup_fixture()

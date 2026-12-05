@@ -20,7 +20,8 @@ DATE_PATTERN = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
 def parse_frontmatter_dates(file_path: pathlib.Path):
     """
-    Extracts (lastReviewed, publish_date) strings (YYYY-MM-DD) from front matter.
+    Extracts ([(key, value), ...] review dates in listing order, publish_date) from front matter.
+    Values are YYYY-MM-DD strings. The review date key is read in any letter case.
     """
     try:
         text = file_path.read_text(encoding="utf-8")
@@ -32,26 +33,46 @@ def parse_frontmatter_dates(file_path: pathlib.Path):
     if not lines or lines[0].strip() != "---":
         return None, None
 
-    last_reviewed = None
+    review_dates = []
     publish_date = None
 
     for line in lines[1:]:
         stripped = line.strip()
         if stripped == "---":
             break
-        lower = stripped.lower()
-        if lower.startswith("lastreviewed:"):
-            val = stripped.split(":", 1)[1].strip().strip("\"'")
+        key, _, rest = stripped.partition(":")
+        key_lower = key.strip().lower()
+        if key_lower == "lastreviewed":
+            val = rest.strip().strip("\"'")
             m = DATE_PATTERN.search(val)
             if m:
-                last_reviewed = m.group(1)
-        elif lower.startswith("date:"):
-            val = stripped.split(":", 1)[1].strip().strip("\"'")
+                review_dates.append((key.strip(), m.group(1)))
+        elif key_lower == "date":
+            val = rest.strip().strip("\"'")
             m = DATE_PATTERN.search(val)
             if m:
                 publish_date = m.group(1)
 
-    return last_reviewed, publish_date
+    return review_dates, publish_date
+
+
+def pick_last_reviewed(review_dates):
+    """
+    The canonical lastReviewed value wins when the page has more than one review date key.
+    Without that key, the first listed value is used.
+    """
+    for key, value in review_dates:
+        if key == "lastReviewed":
+            return value
+    return review_dates[0][1] if review_dates else None
+
+
+def is_valid_date(value: str) -> bool:
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, threshold_days: int = 90):
@@ -63,8 +84,12 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
 
     for file_path in files:
         slug = str(file_path.parent.relative_to(rec_dir))
-        last_reviewed, publish_date = parse_frontmatter_dates(file_path)
+        review_dates, publish_date = parse_frontmatter_dates(file_path)
+        for _key, value in review_dates:
+            if not is_valid_date(value):
+                print(f"Warning: invalid date '{value}' in {file_path}", file=sys.stderr)
 
+        last_reviewed = pick_last_reviewed(review_dates)
         source_field = "lastReviewed" if last_reviewed else ("date" if publish_date else None)
         effective_date_str = last_reviewed or publish_date
 
@@ -74,7 +99,7 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
         try:
             effective_date = datetime.date.fromisoformat(effective_date_str)
         except ValueError:
-            print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)
+            # An invalid lastReviewed was warned above. Fall back to a valid publish date.
             if source_field == "lastReviewed" and publish_date:
                 try:
                     effective_date = datetime.date.fromisoformat(publish_date)
@@ -83,6 +108,7 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
                 except ValueError:
                     continue
             else:
+                print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)
                 continue
 
         days_elapsed = (current_date - effective_date).days
