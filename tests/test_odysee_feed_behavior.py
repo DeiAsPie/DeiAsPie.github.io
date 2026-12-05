@@ -1,19 +1,24 @@
+import datetime
 import email.utils
 import http.server
-import datetime
-import os
 import pathlib
 import re
 import shutil
 import socket
-import subprocess
 import tempfile
-import threading
 import unittest
 
+from odysee_feed_site import (
+    FEED_SETTING,
+    HANDLE,
+    build_site,
+    copy_site,
+    feed_test_config,
+    start_server,
+    stop_server,
+)
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
-HANDLE = "@DeiAsPie:1"
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 
 
@@ -42,22 +47,6 @@ def _rss(*items, prolog=True):
         + "".join(items)
         + "</channel></rss>\n"
     )
-
-
-def _test_config(timeout=None):
-    # Hugo checks every remote URL against security.http.urls. The test config
-    # allows only the local fixture server, so no test reaches Odysee.
-    lines = []
-    if timeout:
-        lines.append(f"timeout = '{timeout}'")
-    lines += [
-        "[security.http]",
-        "  methods = ['GET', 'HEAD']",
-        r"  urls = ['^http://127\.0\.0\.1:\d+/.*$']",
-        "[params.odysee]",
-        f"  channels = ['{HANDLE}']",
-    ]
-    return "\n".join(lines) + "\n"
 
 
 def _has_attr(card, name, value):
@@ -91,26 +80,13 @@ class TestOdyseeFeedToday(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.server = start_server(_Handler)
         cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
-        cls.site = pathlib.Path(tempfile.mkdtemp())
-        shutil.copytree(
-            ROOT,
-            cls.site,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns(
-                ".git", ".claude", "content", "docs", "node_modules",
-                "public", "resources", "tests",
-            ),
-        )
-        (cls.site / "content").mkdir()
-        shutil.copy(ROOT / "content" / "_index.md", cls.site / "content" / "_index.md")
+        cls.site = copy_site()
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
+        stop_server(cls.server)
         shutil.rmtree(cls.site, ignore_errors=True)
 
     def setUp(self):
@@ -122,23 +98,10 @@ class TestOdyseeFeedToday(unittest.TestCase):
     def _build(self, timeout=None, feed_base=None):
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
-        config = work / "feed-test.toml"
-        config.write_text(_test_config(timeout), encoding="utf-8")
-        env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
-        env["HUGO_CACHEDIR"] = str(work / "cache")
-        env[FEED_SETTING] = feed_base or self.feed_base
-        destination = work / "public"
-        result = subprocess.run(
-            [
-                "hugo", "-s", str(self.site), "-d", str(destination),
-                "--config", f"{self.site / 'hugo.toml'},{config}",
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
+        return build_site(
+            self.site, work, feed_test_config(timeout=timeout),
+            {FEED_SETTING: feed_base or self.feed_base},
         )
-        return result, destination
 
     def _homepage(self, destination):
         return (destination / "index.html").read_text(encoding="utf-8")
@@ -284,6 +247,25 @@ class TestOdyseeFeedToday(unittest.TestCase):
                 html, stderr = self._build_ok(body)
                 self.assertNotIn("Latest on Odysee", html)
                 self.assertNotIn("Odysee", stderr)
+
+    def test_live_feed_copy_shows_six_newest_items(self):
+        # A copy of the live feed reply with 8 items. The six newest show; the two oldest do not.
+        body = (ROOT / "tests" / "fixtures" / "odysee-live-feed.xml").read_text(encoding="utf-8")
+        html, _ = self._build_ok(body)
+        self.assertIn("Latest on Odysee", html)
+        for title in (
+            "Snowden killed it",
+            "Why OpenMinded",
+            "Its High Time now",
+            "Tired of being TRACKED",
+            "How To Be Secured When Connected",
+            "Why Privacy?",
+        ):
+            with self.subTest(title=title):
+                self.assertIn(title, html)
+        for title in ("Block Mails On Gmail", "Let Us BEGIN"):
+            with self.subTest(title=title):
+                self.assertNotIn(title, html)
 
 
 if __name__ == "__main__":

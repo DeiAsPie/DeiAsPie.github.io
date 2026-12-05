@@ -196,6 +196,31 @@ class TestStaleReviews(unittest.TestCase):
         self.assertIn("within the ${THRESHOLD_DAYS}-day window.", text)
         self.assertIn("sort -n", text)
 
+    def test_invalid_last_reviewed_without_publish_date_warns_once(self):
+        """An invalid lastReviewed with no publish date prints one warning, not two."""
+        self._create_bundle(
+            "bad-review",
+            "---\ntitle: Bad Review\nlastReviewed: 2026-02-31\n---\nBody text\n",
+        )
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            results = check_stale_reviews.scan_recommendations(
+                self.rec_dir, current_date=self.ref_date, threshold_days=90
+            )
+        self.assertEqual(results, [])
+        self.assertEqual(err.getvalue().count("Warning: invalid date"), 1, err.getvalue())
+
+    def test_without_last_reviewed_the_last_listed_key_wins(self):
+        """Without the canonical key, the last listed review date key is used, as in the base code."""
+        self._create_bundle(
+            "two-spellings",
+            "---\ntitle: Two Spellings\nlastreviewed: 2026-02-10\nLASTREVIEWED: 2026-03-10\n---\nBody text\n",
+        )
+        results = check_stale_reviews.scan_recommendations(
+            self.rec_dir, current_date=self.ref_date, threshold_days=90
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["effective_date"], "2026-03-10")
+
 
 if __name__ == "__main__":
     unittest.main()

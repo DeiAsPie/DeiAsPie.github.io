@@ -6,8 +6,9 @@ import subprocess
 import tempfile
 import unittest
 
+from fast_checks_list import load_list
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-LIST_PATH = ROOT / "scripts" / "fast-checks.json"
 RUNNER = ROOT / "scripts" / "run_fast_checks.js"
 PRE_PUSH = ROOT / ".husky" / "pre-push"
 MISE_TOML = ROOT / "mise.toml"
@@ -23,11 +24,6 @@ PINNED = [
     ("Lint JavaScript", "npm run lint"),
     ("Run tests", "pytest -q"),
 ]
-
-
-def load_list(path=LIST_PATH):
-    entries = json.loads(path.read_text(encoding="utf-8"))
-    return [(entry["name"], entry["command"]) for entry in entries]
 
 
 class FastChecksListTest(unittest.TestCase):

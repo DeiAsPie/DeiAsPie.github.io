@@ -319,8 +319,9 @@ function rawReviewDateText(key, rawContent) {
   if (!rawContent) {
     return null;
   }
+  const safeKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = rawContent.match(
-    new RegExp(`(?:^|\\n)\\s*${key}:\\s*([^\\r\\n#]+)`),
+    new RegExp(`(?:^|\\n)\\s*${safeKey}:\\s*([^\\r\\n#]+)`),
   );
   return match ? match[1].trim().replace(/^['"]|['"]$/g, "") : null;
 }

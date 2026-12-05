@@ -59,12 +59,12 @@ def parse_frontmatter_dates(file_path: pathlib.Path):
 def pick_last_reviewed(review_dates):
     """
     The canonical lastReviewed value wins when the page has more than one review date key.
-    Without that key, the first listed value is used.
+    Without that key, the last listed value is used. The spec has no rule for two other spellings.
     """
     for key, value in review_dates:
         if key == "lastReviewed":
             return value
-    return review_dates[0][1] if review_dates else None
+    return review_dates[-1][1] if review_dates else None
 
 
 def is_valid_date(value: str) -> bool:
@@ -108,7 +108,9 @@ def scan_recommendations(rec_dir: pathlib.Path, current_date: datetime.date, thr
                 except ValueError:
                     continue
             else:
-                print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)
+                # An invalid lastReviewed was already warned in the loop above.
+                if source_field == "date":
+                    print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)
                 continue
 
         days_elapsed = (current_date - effective_date).days
