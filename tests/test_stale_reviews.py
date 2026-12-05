@@ -357,7 +357,7 @@ class TestStaleReviews(unittest.TestCase):
         ]
         proc = subprocess.run(base, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn(f"Warning: invalid date '2026-08-15T10:00:00Z' in {index_file}", proc.stderr)
+        self.assertIn(f"Warning: invalid date '2026-08-15T10:00:00Z' for key 'lastReviewed' in {index_file}", proc.stderr)
         self.assertIn(f"| `{index_file}` | lastReviewed | 2026-08-15T10:00:00Z |", proc.stdout)
 
         as_json = subprocess.run([*base, "--json"], capture_output=True, text=True)
