@@ -18,7 +18,7 @@ const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 const isReviewIssue = (i) => i.type === 'frontmatter' && i.message.startsWith('Invalid lastReviewed date format');
 const out = cases.map((c) => {
   const frontMatter = { title: 'Test', date: c.publishDate };
-  if (c.key) frontMatter[c.key] = c.value;
+  for (const d of c.dates) frontMatter[d.key] = d.value;
   return {
     id: c.id,
     oneValue: checkFrontMatter(frontMatter).filter(isReviewIssue).map((i) => i.message),

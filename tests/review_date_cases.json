@@ -1,11 +1,15 @@
 {
-  "description": "Shared review date cases. Each case gives the front matter input (key, value, publishDate), and the expected result for the content lint (lint.error) and the stale-review watchdog (watchdog). Dates are YYYY-MM-DD and are written unquoted.",
+  "description": "Shared review date cases. Each case gives the front matter review date lines in listing order (dates: key and value), the publish date, and the expected result for the content lint (lint.error) and the stale-review watchdog (watchdog). Dates are YYYY-MM-DD and are written unquoted.",
   "cases": [
     {
       "id": "valid-camel-case",
       "name": "valid review date, camel-case key",
-      "key": "lastReviewed",
-      "value": "2026-08-15",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-08-15"
+        }
+      ],
       "publishDate": "2024-01-01",
       "lint": {
         "error": false
@@ -20,8 +24,32 @@
     {
       "id": "valid-lowercase-key",
       "name": "valid review date, lowercase key",
-      "key": "lastreviewed",
-      "value": "2026-08-15",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-08-15"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
+        "sourceField": "lastReviewed",
+        "warning": false
+      }
+    },
+    {
+      "id": "valid-uppercase-key",
+      "name": "valid review date, all-caps key",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-08-15"
+        }
+      ],
       "publishDate": "2024-01-01",
       "lint": {
         "error": false
@@ -36,8 +64,12 @@
     {
       "id": "valid-end-of-february",
       "name": "valid last day of February (2026-02-28)",
-      "key": "lastReviewed",
-      "value": "2026-02-28",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-28"
+        }
+      ],
       "publishDate": "2024-01-01",
       "lint": {
         "error": false
@@ -52,8 +84,12 @@
     {
       "id": "valid-leap-day",
       "name": "valid leap day (2028-02-29)",
-      "key": "lastReviewed",
-      "value": "2028-02-29",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2028-02-29"
+        }
+      ],
       "publishDate": "2024-01-01",
       "lint": {
         "error": false
@@ -68,8 +104,12 @@
     {
       "id": "invalid-february-31-unquoted",
       "name": "calendar-invalid review date (2026-02-31), unquoted YAML rollover, valid publish date",
-      "key": "lastReviewed",
-      "value": "2026-02-31",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
       "publishDate": "2026-07-01",
       "lint": {
         "error": true
@@ -84,8 +124,32 @@
     {
       "id": "invalid-april-31-lowercase-key",
       "name": "calendar-invalid review date (2026-04-31), lowercase key, valid publish date",
-      "key": "lastreviewed",
-      "value": "2026-04-31",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-04-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true
+      }
+    },
+    {
+      "id": "invalid-uppercase-key",
+      "name": "calendar-invalid review date (2026-02-31), all-caps key, valid publish date",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-31"
+        }
+      ],
       "publishDate": "2026-07-01",
       "lint": {
         "error": true
@@ -100,8 +164,12 @@
     {
       "id": "invalid-review-invalid-publish",
       "name": "calendar-invalid review date and calendar-invalid publish date",
-      "key": "lastReviewed",
-      "value": "2026-02-31",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
       "publishDate": "2026-02-31",
       "lint": {
         "error": true
@@ -116,8 +184,7 @@
     {
       "id": "missing-review-date",
       "name": "no review date key, valid publish date",
-      "key": null,
-      "value": null,
+      "dates": [],
       "publishDate": "2026-07-01",
       "lint": {
         "error": false
@@ -127,6 +194,174 @@
         "effectiveDate": "2026-07-01",
         "sourceField": "date",
         "warning": false
+      }
+    },
+    {
+      "id": "two-keys-both-valid",
+      "name": "two review date keys, both valid, camel-case listed first",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-03-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": false
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": false
+      }
+    },
+    {
+      "id": "two-keys-A",
+      "name": "order A: lastReviewed 2026-02-10 valid, then lastreviewed 2026-02-31 invalid",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": true
+      }
+    },
+    {
+      "id": "two-keys-B",
+      "name": "order B: lastreviewed 2026-02-10 valid, then lastReviewed 2026-02-31 invalid",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true
+      }
+    },
+    {
+      "id": "two-keys-C",
+      "name": "order C: lastreviewed 2026-02-31 invalid, then lastReviewed 2026-02-10 valid",
+      "dates": [
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-31"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": true
+      }
+    },
+    {
+      "id": "two-keys-D",
+      "name": "order D: lastReviewed 2026-02-31 invalid, then lastreviewed 2026-02-10 valid",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        },
+        {
+          "key": "lastreviewed",
+          "value": "2026-02-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true
+      }
+    },
+    {
+      "id": "two-keys-E",
+      "name": "order E: LASTREVIEWED 2026-02-31 invalid, then lastReviewed 2026-02-10 valid",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-31"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-10"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": true
+      }
+    },
+    {
+      "id": "two-keys-F",
+      "name": "order F: LASTREVIEWED 2026-02-10 valid, then lastReviewed 2026-02-31 invalid",
+      "dates": [
+        {
+          "key": "LASTREVIEWED",
+          "value": "2026-02-10"
+        },
+        {
+          "key": "lastReviewed",
+          "value": "2026-02-31"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true
       }
     }
   ]
