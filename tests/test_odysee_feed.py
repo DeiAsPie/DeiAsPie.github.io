@@ -1,18 +1,23 @@
 import http.server
-import os
 import pathlib
 import re
 import shutil
-import subprocess
 import tempfile
-import threading
 import tomllib
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
-LIVE_FEED_BASE = "https://odysee.com/$/rss/%s"
-HANDLE = "@DeiAsPie:1"
+from odysee_feed_site import (
+    FEED_SETTING,
+    HANDLE,
+    LIVE_FEED_BASE,
+    ROOT,
+    build_site,
+    copy_site,
+    feed_test_config,
+    start_server,
+    stop_server,
+)
+
 FIXTURE_TITLE = "Feed source fixture item"
 FIXTURE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
@@ -34,66 +39,22 @@ class _FixtureFeed(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def _test_config(feed_base=None):
-    # Hugo checks every remote URL against security.http.urls. The test
-    # config allows only the local fixture server, so no test reaches Odysee.
-    lines = [
-        "[security.http]",
-        "  methods = ['GET', 'HEAD']",
-        r"  urls = ['^http://127\.0\.0\.1:\d+/.*$']",
-        "[params.odysee]",
-        f"  channels = ['{HANDLE}']",
-    ]
-    if feed_base:
-        lines.append(f"  feedBase = '{feed_base}'")
-    return "\n".join(lines) + "\n"
-
-
 class TestFeedSourceSetting(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FixtureFeed)
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.server = start_server(_FixtureFeed)
         cls.fixture_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
-        cls.site = pathlib.Path(tempfile.mkdtemp())
-        shutil.copytree(
-            ROOT,
-            cls.site,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns(
-                ".git", ".claude", "content", "docs", "node_modules",
-                "public", "resources", "tests",
-            ),
-        )
-        (cls.site / "content").mkdir()
-        shutil.copy(ROOT / "content" / "_index.md", cls.site / "content" / "_index.md")
+        cls.site = copy_site()
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
+        stop_server(cls.server)
         shutil.rmtree(cls.site, ignore_errors=True)
 
     def _build(self, feed_base=None, env_extra=None):
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
-        config = work / "feed-test.toml"
-        config.write_text(_test_config(feed_base), encoding="utf-8")
-        env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
-        env["HUGO_CACHEDIR"] = str(work / "cache")
-        env.update(env_extra or {})
-        destination = work / "public"
-        result = subprocess.run(
-            [
-                "hugo", "-s", str(self.site), "-d", str(destination),
-                "--config", f"{self.site / 'hugo.toml'},{config}",
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return result, destination
+        return build_site(self.site, work, feed_test_config(feed_base=feed_base), env_extra)
 
     def test_build_setting_sets_feed_address(self):
         result, destination = self._build(env_extra={FEED_SETTING: self.fixture_base})

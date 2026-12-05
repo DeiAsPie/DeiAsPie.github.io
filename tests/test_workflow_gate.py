@@ -1,21 +1,13 @@
-import json
 import pathlib
 import re
 import unittest
 
+from fast_checks_list import load_list
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS_DIR = ROOT / ".github" / "workflows"
 
-FAST_CHECKS_PATH = ROOT / "scripts" / "fast-checks.json"
-
-
-def load_fast_checks():
-    """The shared list of fast checks, as (name, command) pairs in order."""
-    entries = json.loads(FAST_CHECKS_PATH.read_text(encoding="utf-8"))
-    return [(entry["name"], entry["command"]) for entry in entries]
-
-
-FAST_CHECKS = load_fast_checks()
+FAST_CHECKS = load_list()
 
 JOB_KEY = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 

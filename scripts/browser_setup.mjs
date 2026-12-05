@@ -20,8 +20,9 @@ async function playwrightChromiumPath() {
   return playwright.chromium.executablePath();
 }
 
-// Lookup only. CHROME_PATH wins when the caller sets it.
-export async function findChromium() {
+// Lookup only. CHROME_PATH wins when the caller sets it. The caller passes the
+// Playwright path when it already has it.
+export async function findChromium(bundled = null) {
   if (process.env.CHROME_PATH) {
     if (!fs.existsSync(process.env.CHROME_PATH)) {
       throw new Error(
@@ -30,7 +31,7 @@ export async function findChromium() {
     }
     return process.env.CHROME_PATH;
   }
-  const path = await playwrightChromiumPath();
+  const path = bundled ?? (await playwrightChromiumPath());
   if (!fs.existsSync(path)) {
     throw new Error(
       `Chromium not found at ${path}. Run: npx playwright install chromium`,
@@ -41,19 +42,18 @@ export async function findChromium() {
 
 // Finds Chromium, and runs one install when it is missing. An install failure stops the run.
 export async function setUpChromium() {
-  if (
-    process.env.CHROME_PATH ||
-    fs.existsSync(await playwrightChromiumPath())
-  ) {
-    return findChromium();
+  const bundled = process.env.CHROME_PATH
+    ? null
+    : await playwrightChromiumPath();
+  if (bundled && !fs.existsSync(bundled)) {
+    try {
+      execSync("npx -y playwright install chromium", { stdio: "inherit" });
+    } catch (err) {
+      const why = err.status === undefined ? err.message : `exit ${err.status}`;
+      throw new Error(
+        `Chromium install failed (npx playwright install chromium, ${why})`,
+      );
+    }
   }
-  try {
-    execSync("npx -y playwright install chromium", { stdio: "inherit" });
-  } catch (err) {
-    const why = err.status === undefined ? err.message : `exit ${err.status}`;
-    throw new Error(
-      `Chromium install failed (npx playwright install chromium, ${why})`,
-    );
-  }
-  return findChromium();
+  return findChromium(bundled);
 }
