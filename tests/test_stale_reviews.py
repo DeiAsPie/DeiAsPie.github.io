@@ -3,6 +3,7 @@ import datetime
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,7 +46,7 @@ class TestStaleReviews(unittest.TestCase):
 
         results = check_stale_reviews.scan_recommendations(
             self.rec_dir, current_date=self.ref_date, threshold_days=90
-        )
+        ).entries
         res_by_slug = {r["slug"]: r for r in results}
 
         self.assertTrue(res_by_slug["old-tool"]["is_overdue"])
@@ -62,7 +63,7 @@ class TestStaleReviews(unittest.TestCase):
 
         results = check_stale_reviews.scan_recommendations(
             self.rec_dir, current_date=self.ref_date, threshold_days=90
-        )
+        ).entries
         self.assertEqual(len(results), 1)
         item = results[0]
         self.assertEqual(item["source_field"], "lastReviewed")
@@ -79,7 +80,7 @@ class TestStaleReviews(unittest.TestCase):
 
         results = check_stale_reviews.scan_recommendations(
             self.rec_dir, current_date=self.ref_date, threshold_days=90
-        )
+        ).entries
         self.assertEqual(len(results), 1)
         item = results[0]
         self.assertEqual(item["source_field"], "date")
@@ -94,7 +95,7 @@ class TestStaleReviews(unittest.TestCase):
         )
         results = check_stale_reviews.scan_recommendations(
             self.rec_dir, current_date=self.ref_date, threshold_days=90
-        )
+        ).entries
         report = check_stale_reviews.format_markdown_report(
             results, threshold_days=90, current_date=self.ref_date
         )
@@ -135,8 +136,6 @@ class TestStaleReviews(unittest.TestCase):
 
     def test_cli_report_file_with_json(self):
         """Verify CLI --report-file writes markdown report while --json outputs JSON to stdout."""
-        import subprocess
-
         self._create_bundle(
             "cli-tool",
             "---\ntitle: CLI Tool\ndate: 2025-01-01\n---\nBody text\n",
@@ -174,7 +173,7 @@ class TestStaleReviews(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()) as err:
                     results = check_stale_reviews.scan_recommendations(
                         rec_dir, current_date=self.ref_date, threshold_days=90
-                    )
+                    ).entries
                 expected = case["watchdog"]
                 if expected["entry"]:
                     self.assertEqual(len(results), 1)
@@ -193,19 +192,15 @@ class TestStaleReviews(unittest.TestCase):
                 bundle.mkdir()
                 index_file = bundle / "index.md"
                 index_file.write_text(render_page(case), encoding="utf-8")
-                invalid_dates = []
                 with contextlib.redirect_stderr(io.StringIO()):
-                    results = check_stale_reviews.scan_recommendations(
-                        rec_dir,
-                        current_date=self.ref_date,
-                        threshold_days=90,
-                        invalid_dates=invalid_dates,
+                    scan = check_stale_reviews.scan_recommendations(
+                        rec_dir, current_date=self.ref_date, threshold_days=90
                     )
                 report = check_stale_reviews.format_markdown_report(
-                    results,
+                    scan.entries,
                     threshold_days=90,
                     current_date=self.ref_date,
-                    invalid_dates=invalid_dates,
+                    invalid_dates=scan.invalid_dates,
                 )
                 expected = case["watchdog"]["invalidDates"]
                 if not expected:
@@ -217,10 +212,22 @@ class TestStaleReviews(unittest.TestCase):
                     self.assertIn(row, report)
                 self.assertEqual(report.count("| `" + str(index_file) + "` |"), len(expected))
 
+    def test_report_escapes_a_pipe_in_the_key_and_value_of_an_invalid_date(self):
+        """Verify a pipe in an invalid date key or value does not split the report table row."""
+        invalid_date: check_stale_reviews.InvalidDate = {
+            "file": "content/recommendations/pipe/index.md",
+            "key": "last|Reviewed",
+            "value": "2026-02-31|x",
+        }
+        report = check_stale_reviews.format_markdown_report(
+            [], threshold_days=90, current_date=self.ref_date, invalid_dates=[invalid_date]
+        )
+        self.assertIn(
+            "| `content/recommendations/pipe/index.md` | last\\|Reviewed | 2026-02-31\\|x |", report
+        )
+
     def test_cli_lists_invalid_review_date_and_keeps_the_exit_code(self):
         """Verify the CLI report lists an invalid review date and the exit code stays 0."""
-        import subprocess
-
         index_file = self._create_bundle(
             "bad-review",
             "---\ntitle: Bad Review\ndate: 2026-09-01\nlastReviewed: 2026-02-31\n---\nBody text\n",
@@ -266,9 +273,23 @@ class TestStaleReviews(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             results = check_stale_reviews.scan_recommendations(
                 self.rec_dir, current_date=self.ref_date, threshold_days=90
-            )
+            ).entries
         self.assertEqual(results, [])
         self.assertEqual(err.getvalue().count("Warning: invalid date"), 1, err.getvalue())
+
+    def test_with_two_spellings_the_watchdog_still_picks_last_reviewed_as_a_backstop(self):
+        """With two spellings the lint fails the page, but the watchdog does not crash and picks lastReviewed."""
+        self._create_bundle(
+            "two-spellings-backstop",
+            "---\ntitle: Backstop\nlastReviewed: 2026-02-10\nlastreviewed: 2026-03-10\n---\nBody text\n",
+        )
+        scan = check_stale_reviews.scan_recommendations(
+            self.rec_dir, current_date=self.ref_date, threshold_days=90
+        )
+        self.assertEqual(len(scan.entries), 1)
+        self.assertEqual(scan.entries[0]["effective_date"], "2026-02-10")
+        self.assertEqual(scan.entries[0]["source_field"], "lastReviewed")
+        self.assertEqual(scan.invalid_dates, [])
 
     def test_without_last_reviewed_the_last_listed_key_wins(self):
         """Without the canonical key, the last listed review date key is used, as in the base code."""
@@ -278,7 +299,7 @@ class TestStaleReviews(unittest.TestCase):
         )
         results = check_stale_reviews.scan_recommendations(
             self.rec_dir, current_date=self.ref_date, threshold_days=90
-        )
+        ).entries
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["effective_date"], "2026-03-10")
 
