@@ -1,5 +1,5 @@
 {
-  "description": "Shared review date cases. Each case gives the front matter review date lines in listing order (dates: key and value), the publish date, and the expected result for the content lint (lint.error) and the stale-review watchdog (watchdog). Dates are YYYY-MM-DD and are written unquoted. The lint.duplicateKeys list holds the spellings of the key in listing order when the page has more than one spelling, and is empty otherwise. A page with two spellings fails the lint even when every value is valid. The watchdog.invalidDates list holds each review date key and value that is not a calendar date; the watchdog report lists each one with the path of its page.",
+  "description": "Shared review date cases. Each case gives the front matter review date lines in listing order (dates: key and value), the publish date, and the expected result for the content lint (lint.error) and the stale-review watchdog (watchdog). Dates are YYYY-MM-DD and are written unquoted. A value may end with a YAML comment, for example 2026-08-15 # reviewed; the watchdog and the lint both cut the comment. The lint.duplicateKeys list holds the spellings of the key in listing order when the page has more than one spelling, and is empty otherwise. A page with two spellings fails the lint even when every value is valid. The watchdog.invalidDates list holds each review date key and value that is not a calendar date; the watchdog report lists each one with the path of its page.",
   "cases": [
     {
       "id": "valid-camel-case",
@@ -525,6 +525,82 @@
       "watchdog": {
         "entry": true,
         "effectiveDate": "2026-02-10",
+        "sourceField": "lastReviewed",
+        "warning": false,
+        "invalidDates": []
+      }
+    },
+    {
+      "id": "invalid-time-part-with-zone",
+      "name": "review date with a time part and a zone letter (2026-08-15T10:00:00Z), valid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-08-15T10:00:00Z"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "2026-08-15T10:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-basic-form-date",
+      "name": "review date in basic form (20260815, no dashes), valid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "20260815"
+        }
+      ],
+      "publishDate": "2026-07-01",
+      "lint": {
+        "error": true,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-07-01",
+        "sourceField": "date",
+        "warning": true,
+        "invalidDates": [
+          {
+            "key": "lastReviewed",
+            "value": "20260815"
+          }
+        ]
+      }
+    },
+    {
+      "id": "valid-trailing-yaml-comment",
+      "name": "valid review date with a trailing YAML comment (2026-08-15 # reviewed), valid publish date",
+      "dates": [
+        {
+          "key": "lastReviewed",
+          "value": "2026-08-15 # reviewed"
+        }
+      ],
+      "publishDate": "2024-01-01",
+      "lint": {
+        "error": false,
+        "duplicateKeys": []
+      },
+      "watchdog": {
+        "entry": true,
+        "effectiveDate": "2026-08-15",
         "sourceField": "lastReviewed",
         "warning": false,
         "invalidDates": []

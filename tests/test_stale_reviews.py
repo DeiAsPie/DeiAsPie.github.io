@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_stale_reviews
-from review_date_cases import load_cases, render_page
+from review_date_cases import case_by_id, load_cases, render_page
 
 
 class TestStaleReviews(unittest.TestCase):
@@ -340,6 +340,31 @@ class TestStaleReviews(unittest.TestCase):
         ).entries
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["effective_date"], "2026-03-10")
+
+    def test_cli_lists_time_part_review_date_with_its_page_and_key(self):
+        """Verify the CLI warns about and lists a review date with a time part, and uses the publish date."""
+        case = case_by_id("invalid-time-part-with-zone")
+        key, value = case["dates"][0]["key"], case["dates"][0]["value"]
+        index_file = self._create_bundle("time-part", render_page(case))
+        base = [
+            sys.executable,
+            str(ROOT / "scripts" / "check_stale_reviews.py"),
+            "--content-dir",
+            str(self.rec_dir),
+            "--reference-date",
+            self.ref_date.isoformat(),
+        ]
+        proc = subprocess.run(base, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(f"Warning: invalid date '{value}' for key '{key}' in {index_file}", proc.stderr)
+        self.assertIn(f"| `{index_file}` | {key} | {value} |", proc.stdout)
+
+        as_json = subprocess.run([*base, "--json"], capture_output=True, text=True)
+        self.assertEqual(as_json.returncode, 0, as_json.stderr)
+        self.assertEqual(
+            json.loads(as_json.stdout)["invalid_dates"],
+            [{"file": str(index_file), "key": key, "value": value}],
+        )
 
 
 if __name__ == "__main__":

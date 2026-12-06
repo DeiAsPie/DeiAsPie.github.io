@@ -60,6 +60,19 @@ class TestFeedSourceSetting(FeedSiteTestCase):
         self.assertIn(f"Odysee fetch error for channel {HANDLE}", result.stderr)
         self.assertIn(LIVE_FEED_BASE % HANDLE, result.stderr)
 
+    def test_missing_site_setting_fails_build_and_names_setting(self):
+        # Drop the site setting from a copy of the site. The environment setting is unset by build_site.
+        site = copy_site()
+        self.addCleanup(shutil.rmtree, site, True)
+        config = site / "hugo.toml"
+        lines = config.read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = [line for line in lines if not line.lstrip().startswith("feedBase")]
+        self.assertEqual(len(lines) - len(kept), 1, "hugo.toml must hold exactly one feedBase line")
+        config.write_text("".join(kept), encoding="utf-8")
+        result, _ = self.build_in_new_work_dir(feed_test_config(), site=site)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("params.odysee.feedBase", result.stderr)
+
     def test_second_config_file_sets_feed_address(self):
         result, destination = self._build(feed_base=self.feed_base)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -136,14 +149,9 @@ class TestFeedAddressInAllowedHosts(unittest.TestCase):
     def test_default_feed_address_matches_allowed_host_pattern(self):
         config = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))
         allowed = config["security"]["http"]["urls"]
-        channels = config["params"]["odysee"]["channels"]
-        partial = (ROOT / "layouts" / "partials" / "odysee-feed.html").read_text(
-            encoding="utf-8"
-        )
-        defaults = re.findall(r'"(https?://[^"]*%s)"', partial)
-        self.assertEqual(len(defaults), 1, defaults)
-        for channel in channels:
-            address = defaults[0] % channel
+        odysee = config["params"]["odysee"]
+        for channel in odysee["channels"]:
+            address = odysee["feedBase"] % channel
             with self.subTest(channel=channel):
                 self.assertTrue(
                     any(re.match(pattern, address) for pattern in allowed),

@@ -19,6 +19,7 @@ from typing import TypedDict
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REC_DIR = ROOT / "content" / "recommendations"
 DATE_PATTERN = re.compile(r"(\d{4}-\d{2}-\d{2})")
+CALENDAR_DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 class InvalidDate(TypedDict):
@@ -53,7 +54,8 @@ class ScanResult:
 def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, str]], str | None]:
     """
     Extracts ([(key, value), ...] review dates in listing order, publish_date) from front matter.
-    Values are YYYY-MM-DD strings. The review date key is read in any letter case.
+    A review date value is the whole value, minus a YAML comment, so extra text makes it invalid.
+    The publish date value is the first YYYY-MM-DD found. The review date key is read in any letter case.
     An unreadable file, or a file with no front matter, gives ([], None).
     """
     try:
@@ -76,10 +78,9 @@ def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, st
         key, _, rest = stripped.partition(":")
         key_lower = key.strip().lower()
         if key_lower == "lastreviewed":
-            val = rest.strip().strip("\"'")
-            m = DATE_PATTERN.search(val)
-            if m:
-                review_dates.append((key.strip(), m.group(1)))
+            val = rest.split("#", 1)[0].strip().strip("\"'")
+            if val:
+                review_dates.append((key.strip(), val))
         elif key_lower == "date":
             val = rest.strip().strip("\"'")
             m = DATE_PATTERN.search(val)
@@ -103,12 +104,14 @@ def pick_last_reviewed(review_dates):
     return review_dates[-1][1] if review_dates else None
 
 
-def is_valid_date(value: str) -> bool:
+def parse_calendar_date(value: str) -> datetime.date | None:
+    """The date for a value that is a whole YYYY-MM-DD calendar date, otherwise None."""
+    if not CALENDAR_DATE_PATTERN.fullmatch(value):
+        return None
     try:
-        datetime.date.fromisoformat(value)
+        return datetime.date.fromisoformat(value)
     except ValueError:
-        return False
-    return True
+        return None
 
 
 def display_path(file_path: pathlib.Path) -> str:
@@ -135,8 +138,8 @@ def scan_recommendations(
         slug = str(file_path.parent.relative_to(rec_dir))
         review_dates, publish_date = parse_frontmatter_dates(file_path)
         for key, value in review_dates:
-            if not is_valid_date(value):
-                print(f"Warning: invalid date '{value}' in {file_path}", file=sys.stderr)
+            if parse_calendar_date(value) is None:
+                print(f"Warning: invalid date '{value}' for key '{key}' in {file_path}", file=sys.stderr)
                 invalid_dates.append({"file": display_path(file_path), "key": key, "value": value})
 
         last_reviewed = pick_last_reviewed(review_dates)
@@ -146,17 +149,14 @@ def scan_recommendations(
         if not effective_date_str:
             continue
 
-        try:
-            effective_date = datetime.date.fromisoformat(effective_date_str)
-        except ValueError:
+        effective_date = parse_calendar_date(effective_date_str)
+        if effective_date is None:
             # An invalid lastReviewed was warned above. Fall back to a valid publish date.
-            if source_field == "lastReviewed" and publish_date:
-                try:
-                    effective_date = datetime.date.fromisoformat(publish_date)
-                    source_field = "date"
-                    effective_date_str = publish_date
-                except ValueError:
-                    continue
+            publish_parsed = parse_calendar_date(publish_date) if publish_date else None
+            if source_field == "lastReviewed" and publish_date and publish_parsed is not None:
+                effective_date = publish_parsed
+                source_field = "date"
+                effective_date_str = publish_date
             else:
                 if source_field == "date":
                     print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)

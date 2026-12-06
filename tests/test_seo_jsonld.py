@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from review_date_cases import case_by_id
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PUBLIC_DIR = ROOT / "public"
 FIXTURE_DIR = ROOT / "content" / "recommendations" / "_test_review_sample"
@@ -201,6 +203,18 @@ class TestSeoJsonLd(unittest.TestCase):
                     "error calling dateFormat: unable to parse date: 2026-02-31",
                     proc.stdout + proc.stderr,
                 )
+        finally:
+            _cleanup_fixture()
+
+    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(self):
+        """Verify the SEO output emits the calendar date of a review date with a time part. This pins the current SEO partial; the watchdog and the lint reject the time part."""
+        value = case_by_id("invalid-time-part-with-zone")["dates"][0]["value"]
+        _write_key_pages({"time-part": [f"lastReviewed: {value}"]})
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(_date_modified(tmp_dest, "time-part"), value.split("T", 1)[0])
         finally:
             _cleanup_fixture()
 
