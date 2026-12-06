@@ -106,8 +106,8 @@ class FeedSiteTestCase(unittest.TestCase):
         stop_server(cls.server)
         shutil.rmtree(cls.site, ignore_errors=True)
 
-    def build_in_new_work_dir(self, config_text, env_extra=None):
-        """Build the site copy in a fresh work folder. Returns (CompletedProcess, destination)."""
+    def build_in_new_work_dir(self, config_text, env_extra=None, site=None):
+        """Build the site copy (or site, when given) in a fresh work folder. Returns (CompletedProcess, destination)."""
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
-        return build_site(self.site, work, config_text, env_extra)
+        return build_site(self.site if site is None else site, work, config_text, env_extra)

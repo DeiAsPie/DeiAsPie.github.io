@@ -10,6 +10,11 @@ def load_cases():
     return json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]
 
 
+def case_by_id(case_id):
+    """Return the shared case with this id."""
+    return next(case for case in load_cases() if case["id"] == case_id)
+
+
 def render_page(case):
     """Return the front matter and body of a page for one case, with values unquoted as written."""
     lines = ["---", "title: Review Date Case", f"date: {case['publishDate']}"]

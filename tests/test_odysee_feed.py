@@ -65,15 +65,11 @@ class TestFeedSourceSetting(FeedSiteTestCase):
         site = copy_site()
         self.addCleanup(shutil.rmtree, site, True)
         config = site / "hugo.toml"
-        kept = [
-            line
-            for line in config.read_text(encoding="utf-8").splitlines(keepends=True)
-            if not line.startswith("feedBase")
-        ]
+        lines = config.read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = [line for line in lines if not line.lstrip().startswith("feedBase")]
+        self.assertEqual(len(lines) - len(kept), 1, "hugo.toml must hold exactly one feedBase line")
         config.write_text("".join(kept), encoding="utf-8")
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        result, _ = build_site(site, work, feed_test_config())
+        result, _ = self.build_in_new_work_dir(feed_test_config(), site=site)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("params.odysee.feedBase", result.stderr)
 

@@ -22,7 +22,7 @@ const isError = (i) => i.severity === 'error';
 const out = cases.map((c) => {
   const frontMatter = { title: 'Test', date: c.publishDate };
   for (const d of c.dates) frontMatter[d.key] = d.value;
-  const frontMatterIssues = checkFrontMatter(frontMatter);
+  const frontMatterIssues = checkFrontMatter(frontMatter, fs.readFileSync(c.path, 'utf8'));
   const lint = lintFile(c.path);
   return {
     id: c.id,
