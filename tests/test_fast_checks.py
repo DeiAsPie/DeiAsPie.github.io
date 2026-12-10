@@ -16,10 +16,10 @@ MISE_TOML = ROOT / "mise.toml"
 # The pinned seven: order, names and commands are the contract. A check that
 # is removed or reworded from the list fails the equality test below.
 PINNED = [
+    ("Lint content quality", "npm run lint:content"),
     ("Build site (production)", "npm run build"),
     ("Enforce CSS size budget", "node scripts/check_css_size.js"),
     ("Check image quality budgets", "npm run size:images:check"),
-    ("Lint content quality", "npm run lint:content"),
     ("Lint markdown", "npm run lint:markdown"),
     ("Lint JavaScript", "npm run lint"),
     ("Run tests", "pytest -q"),
@@ -94,6 +94,24 @@ class FastChecksRunnerTest(unittest.TestCase):
         """The runner exits with the failing check's own exit code, so set -e in the hook stops the push."""
         result = self.run_runner([("Exit three", "exit 3")])
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+
+    def test_impossible_review_date_surfaces_content_lint_error_before_build(self):
+        """An impossible review date fails Lint content quality before Build site (production) runs."""
+        fixture_dir = ROOT / "content" / "recommendations" / "_test_fast_checks_bad_date"
+        self.addCleanup(shutil.rmtree, fixture_dir, ignore_errors=True)
+        fixture_dir.mkdir(parents=True, exist_ok=True)
+        (fixture_dir / "index.md").write_text(
+            "---\ntitle: Bad Review Date\ndate: 2026-01-01\nlastReviewed: 2026-02-31\n---\n# Bad Review Date\n",
+            encoding="utf-8",
+        )
+        checks = [(name, cmd) for name, cmd in load_list() if name != "Run tests"]
+        result = self.run_runner(checks)
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertIn("Fast check failed: Lint content quality", output)
+        self.assertIn("Invalid lastReviewed date format in front matter", output)
+        self.assertNotIn("Build site (production)", output)
+        self.assertNotIn("unable to parse date", output)
 
 
 class BiomeConfigTest(unittest.TestCase):
