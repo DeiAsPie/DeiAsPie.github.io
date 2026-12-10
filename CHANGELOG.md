@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.6.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.5.0...DeiAsPie.github.io-v3.6.0) (2026-12-10)
+
+
+### Features
+
+* **a11y:** merge feature/ticket-117-wcag-cwv ([38eda0a](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/38eda0ac0806a7b3d983448edf964b4ec8741ce9))
+* **media:** serve AVIF responsive images and referrer meta policy ([ea9ebd3](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/ea9ebd3d07dc949bcdc328182cbf7654664a7bda))
+* **perf:** merge feature/ticket-116-avif-referrer ([2abf782](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/2abf78231a70986c5d20227cc1b9351cffa9bcd9))
+* update toolchains, CI workflows, AVIF images, and quality gates ([5938b08](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/5938b08b8652d1440633528dd8d4f4bd84e59a89))
+
+
+### Bug Fixes
+
+* **a11y:** increase scroll-padding-top to clear sticky header ([8b7e2fe](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/8b7e2fe346c28ef7ace998622f1bd84daf7ded84))
+* **media:** set width and height on SVG images ([1a4dad7](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/1a4dad7bebb121626eca68b86c30eef2b4ea1f7f))
+
+
+### Miscellaneous Chores
+
+* address code review findings ([c7cccc7](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/c7cccc71f5f460274d928d1e59338ae6e11cc91c))
+* **ci:** merge feature/ticket-114-actions-hardening ([2d623c5](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/2d623c570ef8a6cfafc402835fdd8a03f5dd6467))
+* **ci:** upgrade mise toolchain and lock CI setup ([f6a1e0b](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/f6a1e0b82dfa7c8bb9c8e097f86fa5800bc210df))
+* **deps:** merge feature/ticket-115-biome-upgrade ([d797cca](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/d797cca6d79ba0eea09ee3d2de4be30d4ed916f5))
+* **lint:** upgrade Biome to 2.6.10 ([2cfc3db](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/2cfc3db0b9711e50471c8251f12c9a088168c5da))
+
 ## [3.5.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.4.2...DeiAsPie.github.io-v3.5.0) (2026-12-06)
 
 
