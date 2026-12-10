@@ -3,10 +3,14 @@ const { spawnSync } = require("node:child_process");
 
 const FEED_SKIP_WARNING = /^WARN\s+(Odysee feed for channel .+)$/;
 
-const result = spawnSync("hugo", ["--minify", "--gc", ...process.argv.slice(2)], {
-  encoding: "utf8",
-  stdio: ["inherit", "pipe", "pipe"],
-});
+const result = spawnSync(
+  "hugo",
+  ["--minify", "--gc", ...process.argv.slice(2)],
+  {
+    encoding: "utf8",
+    stdio: ["inherit", "pipe", "pipe"],
+  },
+);
 
 if (result.stdout) {
   process.stdout.write(result.stdout);
