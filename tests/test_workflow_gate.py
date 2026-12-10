@@ -237,6 +237,58 @@ class TestWorkflowGate(unittest.TestCase):
         )
         self.assertIn("install_args: --locked", watchdog_text)
 
+    def test_codeql_action_v4_sha_pinned(self):
+        """Every github/codeql-action step in codeql-analysis.yml uses SHA-pinned v4."""
+        codeql_text = (WORKFLOWS_DIR / "codeql-analysis.yml").read_text(encoding="utf-8")
+        matches = re.findall(
+            r"uses:\s+github/codeql-action/[^\s]+\s+#\s*[^\n]+",
+            codeql_text,
+        )
+        self.assertGreaterEqual(len(matches), 3)
+        for line in matches:
+            with self.subTest(line=line):
+                self.assertRegex(
+                    line,
+                    r"^uses:\s+github/codeql-action/[a-z]+@[0-9a-f]{40}\s+#\s*v4(?:\.\d+\.\d+)?\b",
+                )
+        self.assertNotIn("1190a975f95ce23525efb6a3fc21ea29567c1b52", codeql_text)
+
+    def test_checkout_v6_and_persist_credentials_false(self):
+        """Every actions/checkout uses SHA-pinned v6+ and sets persist-credentials: false."""
+        checkout_workflows = ("ci.yml", "codeql-analysis.yml", "review-watchdog.yml")
+        for path in sorted(WORKFLOWS_DIR.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", text)
+            for line in re.findall(r"uses:\s+actions/checkout[^\n]+", text):
+                with self.subTest(workflow=path.name, line=line):
+                    self.assertRegex(
+                        line,
+                        r"^uses:\s+actions/checkout@[0-9a-f]{40}\s+#\s*v(?:[6-9]|\d{2,})(?:\.\d+\.\d+)?\b",
+                    )
+        for name in checkout_workflows:
+            text = (WORKFLOWS_DIR / name).read_text(encoding="utf-8")
+            for job_name, block in job_blocks(text).items():
+                if "actions/checkout" not in block:
+                    continue
+                for step in re.split(r"^      - name:", block, flags=re.MULTILINE)[1:]:
+                    if "actions/checkout" not in step:
+                        continue
+                    with self.subTest(workflow=name, job=job_name):
+                        self.assertRegex(step, r"persist-credentials:\s*false")
+
+    def test_ci_caches_npm(self):
+        """CI jobs that run npm ci cache ~/.npm with SHA-pinned actions/cache beforehand."""
+        for job_name in ("verify", "browser-audit"):
+            block = job_block(self.ci_text, job_name)
+            with self.subTest(job=job_name):
+                self.assertRegex(block, r"uses:\s+actions/cache@[0-9a-f]{40}")
+                self.assertIn("~/.npm", block)
+                self.assertLess(
+                    block.index("actions/cache@"),
+                    block.index("npm ci"),
+                    f"{job_name} must cache ~/.npm before npm ci",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
