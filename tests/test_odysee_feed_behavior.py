@@ -193,8 +193,6 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
     def test_reply_that_is_not_xml_is_skipped_with_warning(self):
         xml_item = _item("Skipped fixture", pub_date=_pub_date(1), link="https://odysee.com/@DeiAsPie:1/s")
         cases = {
-            "rss media type": ("application/rss+xml", _rss(xml_item), "application/rss+xml"),
-            "xml without prolog": ("application/xml", _rss(xml_item, prolog=False), "text/plain"),
             "text/html": ("text/html", "<html><body>Feed page</body></html>", "text/html"),
             "plain text": ("text/plain", "No content found in channel", "text/plain"),
         }

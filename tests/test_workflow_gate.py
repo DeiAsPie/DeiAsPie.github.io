@@ -1,5 +1,6 @@
 import pathlib
 import re
+import tomllib
 import unittest
 
 from fast_checks_list import load_list
@@ -178,6 +179,63 @@ class TestWorkflowGate(unittest.TestCase):
         no_verify = "jobs:\n  publish:\n    needs: verify\n"
         with self.assertRaisesRegex(AssertionError, "'verify'"):
             job_block(no_verify, "verify")
+
+    def test_mise_toolchain_versions(self):
+        """mise.toml pins Node.js 26, standard hugo 0.172.0, and Python 3.13."""
+        config = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
+        tools = config.get("tools", {})
+        self.assertEqual(tools.get("node"), "26")
+        self.assertEqual(tools.get("hugo"), "0.172.0")
+        self.assertNotIn("hugo-extended", tools)
+        self.assertEqual(tools.get("python"), "3.13")
+
+    def test_ci_uses_pinned_pytest_without_unpinned_pip(self):
+        """pytest is pinned via uv/mise and CI installs it with uv sync --locked."""
+        self.assertNotIn("pip install pytest", self.ci_text)
+        config = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
+        self.assertIn("uv", config.get("tools", {}))
+        venv = config.get("env", {}).get("_", {}).get("python", {}).get("venv", {})
+        self.assertEqual(venv.get("path"), ".venv")
+        self.assertTrue((ROOT / "pyproject.toml").is_file(), "pyproject.toml must exist")
+        self.assertTrue((ROOT / "uv.lock").is_file(), "uv.lock must exist")
+        uv_lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+        packages = {pkg.get("name"): pkg.get("version") for pkg in uv_lock.get("package", [])}
+        self.assertIn("pytest", packages)
+        self.assertTrue(has_run_line(self.verify, "uv sync --locked"))
+
+    def test_mise_lock_and_ci_locked_install(self):
+        """mise.lock locks all configured tools for linux-x64 and CI uses --locked."""
+        lock_path = ROOT / "mise.lock"
+        self.assertTrue(lock_path.is_file(), "mise.lock must exist")
+        lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+        tools = lock.get("tools", {})
+        for tool in ("node", "hugo", "python", "uv"):
+            with self.subTest(tool=tool):
+                self.assertIn(tool, tools)
+                entries = tools[tool]
+                self.assertTrue(
+                    any("platforms.linux-x64" in entry for entry in entries),
+                    f"mise.lock must include linux-x64 for {tool}",
+                )
+        for job_name in ("verify", "browser-audit"):
+            block = job_block(self.ci_text, job_name)
+            with self.subTest(job=job_name):
+                self.assertIn("jdx/mise-action@", block)
+                self.assertIn("install_args: --locked", block)
+
+    def test_all_workflows_use_mise_action(self):
+        """All tool-using workflows use SHA-pinned jdx/mise-action and none use setup-python/node."""
+        for path in sorted(WORKFLOWS_DIR.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(workflow=path.name):
+                self.assertNotIn("actions/setup-python", text)
+                self.assertNotIn("actions/setup-node", text)
+        watchdog_text = (WORKFLOWS_DIR / "review-watchdog.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            watchdog_text,
+            r"uses:\s+jdx/mise-action@[0-9a-f]{40}",
+        )
+        self.assertIn("install_args: --locked", watchdog_text)
 
 
 if __name__ == "__main__":

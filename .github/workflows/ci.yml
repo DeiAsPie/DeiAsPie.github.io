@@ -21,6 +21,7 @@ jobs:
         uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
         with:
           cache: true
+          install_args: --locked
 
       - name: Install Node dependencies
         shell: bash
@@ -49,10 +50,8 @@ jobs:
       - name: Lint JavaScript
         run: npm run lint
 
-      - name: Install pytest
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pytest
+      - name: Install Python dependencies
+        run: uv sync --locked
 
       - name: Run tests
         run: pytest -q
@@ -74,6 +73,7 @@ jobs:
         uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
         with:
           cache: true
+          install_args: --locked
 
       - name: Install Node dependencies
         shell: bash

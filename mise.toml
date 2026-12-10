@@ -1,7 +1,11 @@
 [tools]
-node = "22"
-hugo-extended = "0.162.1"
+node = "26"
+hugo = "0.172.0"
 python = "3.13"
+uv = "0.13"
+
+[env]
+_.python.venv = { path = ".venv", create = true }
 
 [tasks.check]
 description = "Run the fast checks: the same seven checks as the pre-push hook, without the browser audits"
