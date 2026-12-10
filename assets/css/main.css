@@ -154,7 +154,7 @@
 
 /* Ensure keyboard focus and fragment navigation clear the sticky header */
 html {
-  scroll-padding-top: 5rem;
+  scroll-padding-top: 6rem;
 }
 
 /* Adwaita windows sit on window_bg, content sits on view_bg */
