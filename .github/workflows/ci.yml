@@ -42,6 +42,9 @@ jobs:
             npm install
           fi
 
+      - name: Lint content quality
+        run: npm run lint:content
+
       - name: Build site (production)
         run: npm run build
 
@@ -50,9 +53,6 @@ jobs:
 
       - name: Check image quality budgets
         run: npm run size:images:check
-
-      - name: Lint content quality
-        run: npm run lint:content
 
       - name: Lint markdown
         run: npm run lint:markdown
