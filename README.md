@@ -8,14 +8,14 @@ The site also lists Economics and Finance courses as secondary content, outside 
 
 ## Features
 
-- WebP images with responsive srcsets, lazy loading, speculation-rules prefetching
+- AVIF/WebP images with responsive srcsets, lazy loading, speculation-rules prefetching
 - Content Security Policy, Subresource Integrity, secure Hugo configuration
 - Hugo + Tailwind CSS v4, responsive design, dark mode support
 - Playwright E2E, Axe accessibility audits, Lighthouse performance checks
 
 ## Local development
 
-Prereqs: [mise](https://mise.jdx.dev), or Hugo Extended 0.162.1 and Node.js 22.
+Prereqs: [mise](https://mise.jdx.dev), or Hugo 0.172.0 and Node.js 26.
 
 Using mise (recommended):
 
@@ -33,7 +33,7 @@ hugo server -D
 Without mise:
 
 ```fish
-# Ensure node 22 and hugo-extended 0.162.1 are installed separately
+# Ensure Node.js 26 and Hugo 0.172.0 are installed separately
 npm install
 hugo server -D
 ```
@@ -80,7 +80,7 @@ Key paths used by the site:
 
 Responsive optimization:
 
-- Partial `responsive-image.html` auto-generates multiple widths (WebP + original) and emits `<picture>` with `srcset` & `sizes`.
+- Partial `responsive-image.html` auto-generates multiple widths (AVIF + WebP + original) and emits `<picture>` with `srcset` & `sizes`.
 - Pages default widths: `320,480,640,800,1024`; cards: `200,320,400`.
 - Remote URLs & SVG images bypass processing.
 - Fallback letter tile is shown when no image exists.
@@ -155,7 +155,7 @@ Pushes to `main` run one pipeline in `.github/workflows/ci.yml`. The `verify` jo
 
 CI notes:
 
-- Uses Hugo Extended 0.162.1 (pinned in mise.toml) for consistent image-processing features.
+- Uses Hugo 0.172.0 (pinned in mise.toml) for consistent image-processing features.
 - Publishes a `.nojekyll` file to prevent GitHub Pages from altering output.
 - Old URLs are preserved using `aliases` in front matter; keep aliases when renaming/moving content.
 
@@ -271,7 +271,7 @@ Goldmark is configured with `unsafe = false` for improved security; raw HTML in 
 
 ## Images and LCP preloading
 
-- `layouts/partials/responsive-image.html` generates responsive WebP images with width/height, lazy by default.
+- `layouts/partials/responsive-image.html` generates responsive AVIF/WebP images with width/height, lazy by default.
 - Set `Preload=true` for hero images to emit `<link rel="preload" as="image">` and consider `FetchPriority` = `high`.
 
 ## Badges and versions
@@ -282,4 +282,4 @@ Add the CI badge after the workflow is on default branch:
 ![CI](https://github.com/<user>/<repo>/actions/workflows/ci.yml/badge.svg)
 ```
 
-This project prefers latest stable tool versions (Node LTS, Hugo extended latest, GitHub Actions latest major). CI pins major ranges only.
+This project pins tool versions in `mise.toml` (Node.js 26, Hugo 0.172.0) and pins GitHub Actions to commit SHAs in CI.

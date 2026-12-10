@@ -1,0 +1,10 @@
+[project]
+name = "deiaspie-github-io"
+version = "3.5.0"
+description = "Test and automation tooling for DeiAsPie.github.io"
+requires-python = ">=3.13"
+
+[dependency-groups]
+dev = [
+  "pytest>=9.1.1,<10",
+]

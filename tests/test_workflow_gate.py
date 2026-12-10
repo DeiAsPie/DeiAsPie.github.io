@@ -1,5 +1,7 @@
+import json
 import pathlib
 import re
+import tomllib
 import unittest
 
 from fast_checks_list import load_list
@@ -178,6 +180,131 @@ class TestWorkflowGate(unittest.TestCase):
         no_verify = "jobs:\n  publish:\n    needs: verify\n"
         with self.assertRaisesRegex(AssertionError, "'verify'"):
             job_block(no_verify, "verify")
+
+    def test_mise_toolchain_versions(self):
+        """mise.toml pins Node.js 26, standard hugo 0.172.0, and Python 3.13."""
+        config = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
+        tools = config.get("tools", {})
+        self.assertEqual(tools.get("node"), "26")
+        self.assertEqual(tools.get("hugo"), "0.172.0")
+        self.assertNotIn("hugo-extended", tools)
+        self.assertEqual(tools.get("python"), "3.13")
+
+    def test_ci_uses_pinned_pytest_without_unpinned_pip(self):
+        """pytest is pinned via uv/mise and CI installs it with uv sync --locked."""
+        self.assertNotIn("pip install pytest", self.ci_text)
+        config = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))
+        self.assertIn("uv", config.get("tools", {}))
+        venv = config.get("env", {}).get("_", {}).get("python", {}).get("venv", {})
+        self.assertEqual(venv.get("path"), ".venv")
+        self.assertTrue((ROOT / "pyproject.toml").is_file(), "pyproject.toml must exist")
+        self.assertTrue((ROOT / "uv.lock").is_file(), "uv.lock must exist")
+        uv_lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+        packages = {pkg.get("name"): pkg.get("version") for pkg in uv_lock.get("package", [])}
+        self.assertIn("pytest", packages)
+        self.assertTrue(has_run_line(self.verify, "uv sync --locked"))
+
+    def test_mise_lock_and_ci_locked_install(self):
+        """mise.lock locks all configured tools for linux-x64 and CI uses --locked."""
+        lock_path = ROOT / "mise.lock"
+        self.assertTrue(lock_path.is_file(), "mise.lock must exist")
+        lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+        tools = lock.get("tools", {})
+        for tool in ("node", "hugo", "python", "uv"):
+            with self.subTest(tool=tool):
+                self.assertIn(tool, tools)
+                entries = tools[tool]
+                self.assertTrue(
+                    any("platforms.linux-x64" in entry for entry in entries),
+                    f"mise.lock must include linux-x64 for {tool}",
+                )
+        for job_name in ("verify", "browser-audit"):
+            block = job_block(self.ci_text, job_name)
+            with self.subTest(job=job_name):
+                self.assertIn("jdx/mise-action@", block)
+                self.assertIn("install_args: --locked", block)
+
+    def test_all_workflows_use_mise_action(self):
+        """All tool-using workflows use SHA-pinned jdx/mise-action and none use setup-python/node."""
+        for path in sorted(WORKFLOWS_DIR.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(workflow=path.name):
+                self.assertNotIn("actions/setup-python", text)
+                self.assertNotIn("actions/setup-node", text)
+        watchdog_text = (WORKFLOWS_DIR / "review-watchdog.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            watchdog_text,
+            r"uses:\s+jdx/mise-action@[0-9a-f]{40}",
+        )
+        self.assertIn("install_args: --locked", watchdog_text)
+
+    def test_codeql_action_v4_sha_pinned(self):
+        """Every github/codeql-action step in codeql-analysis.yml uses SHA-pinned v4."""
+        codeql_text = (WORKFLOWS_DIR / "codeql-analysis.yml").read_text(encoding="utf-8")
+        matches = re.findall(
+            r"uses:\s+github/codeql-action/[^\s]+\s+#\s*[^\n]+",
+            codeql_text,
+        )
+        self.assertGreaterEqual(len(matches), 3)
+        for line in matches:
+            with self.subTest(line=line):
+                self.assertRegex(
+                    line,
+                    r"^uses:\s+github/codeql-action/[a-z]+@[0-9a-f]{40}\s+#\s*v4(?:\.\d+\.\d+)?\b",
+                )
+        self.assertNotIn("1190a975f95ce23525efb6a3fc21ea29567c1b52", codeql_text)
+
+    def test_checkout_v6_and_persist_credentials_false(self):
+        """Every actions/checkout uses SHA-pinned v6+ and sets persist-credentials: false."""
+        checkout_workflows = ("ci.yml", "codeql-analysis.yml", "review-watchdog.yml")
+        for path in sorted(WORKFLOWS_DIR.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09", text)
+            for line in re.findall(r"uses:\s+actions/checkout[^\n]+", text):
+                with self.subTest(workflow=path.name, line=line):
+                    self.assertRegex(
+                        line,
+                        r"^uses:\s+actions/checkout@[0-9a-f]{40}\s+#\s*v(?:[6-9]|\d{2,})(?:\.\d+\.\d+)?\b",
+                    )
+        for name in checkout_workflows:
+            text = (WORKFLOWS_DIR / name).read_text(encoding="utf-8")
+            for job_name, block in job_blocks(text).items():
+                if "actions/checkout" not in block:
+                    continue
+                for step in re.split(r"^      - name:", block, flags=re.MULTILINE)[1:]:
+                    if "actions/checkout" not in step:
+                        continue
+                    with self.subTest(workflow=name, job=job_name):
+                        self.assertRegex(step, r"persist-credentials:\s*false")
+
+    def test_ci_caches_npm(self):
+        """CI jobs that run npm ci cache ~/.npm with SHA-pinned actions/cache beforehand."""
+        for job_name in ("verify", "browser-audit"):
+            block = job_block(self.ci_text, job_name)
+            with self.subTest(job=job_name):
+                self.assertRegex(block, r"uses:\s+actions/cache@[0-9a-f]{40}")
+                self.assertIn("~/.npm", block)
+                self.assertLess(
+                    block.index("actions/cache@"),
+                    block.index("npm ci"),
+                    f"{job_name} must cache ~/.npm before npm ci",
+                )
+
+    def test_lighthouserc_core_web_vitals_assertions(self):
+        """ci/lighthouserc.json enforces explicit Core Web Vitals thresholds."""
+        cfg = json.loads((ROOT / "ci" / "lighthouserc.json").read_text(encoding="utf-8"))
+        assertions = cfg.get("ci", {}).get("assert", {}).get("assertions", {})
+        expected = {
+            "largest-contentful-paint": 2500,
+            "cumulative-layout-shift": 0.1,
+            "total-blocking-time": 200,
+        }
+        for metric, threshold in expected.items():
+            with self.subTest(metric=metric):
+                self.assertIn(metric, assertions)
+                level, opts = assertions[metric]
+                self.assertEqual(level, "error")
+                self.assertEqual(opts.get("maxNumericValue"), threshold)
 
 
 if __name__ == "__main__":

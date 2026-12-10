@@ -501,4 +501,126 @@ test.describe("Performance & Accessibility", () => {
       await expect(page.locator('link[rel="prefetch"]')).toHaveCount(0);
     }
   });
+
+  test("interactive controls meet WCAG 2.2 minimum target size", async ({
+    page,
+  }) => {
+    const viewports = [
+      { width: 1200, height: 800 },
+      { width: 375, height: 667 },
+    ];
+    const routes = ["/", "/recommendations/", "/about/"];
+
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      for (const route of routes) {
+        await page.goto(route);
+
+        const violations = await page.evaluate(() => {
+          const MIN_SIZE = 24;
+          const results: string[] = [];
+          const controls = document.querySelectorAll<HTMLElement>(
+            'a[href], button, input, select, textarea, [role="button"], [role="link"]',
+          );
+
+          for (const el of controls) {
+            const style = window.getComputedStyle(el);
+            if (style.display === "none" || style.visibility === "hidden") {
+              continue;
+            }
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) {
+              continue;
+            }
+
+            // Skip visually hidden sr-only controls (e.g. skip-link) when unfocused
+            if (
+              el.classList.contains("sr-only") &&
+              document.activeElement !== el
+            ) {
+              continue;
+            }
+
+            // Skip inline text links inside prose paragraphs/lists/blockquotes
+            // (WCAG 2.2 2.5.8 Inline exception)
+            if (
+              el.tagName === "A" &&
+              style.display === "inline" &&
+              el.closest("p, li, blockquote, figcaption, td, th") !== null &&
+              !el.closest("nav, header.headerbar, footer")
+            ) {
+              continue;
+            }
+
+            if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) {
+              const id = el.id ? `#${el.id}` : "";
+              const cls =
+                typeof el.className === "string" && el.className.trim()
+                  ? `.${el.className.trim().split(/\s+/).join(".")}`
+                  : "";
+              const text = (el.textContent || "").trim().slice(0, 30);
+              results.push(
+                `${el.tagName}${id}${cls} ("${text}"): ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}px`,
+              );
+            }
+          }
+          return results;
+        });
+
+        expect(
+          violations,
+          `WCAG 2.2 Target Size violations on ${route} (${viewport.width}x${viewport.height})`,
+        ).toEqual([]);
+      }
+    }
+  });
+
+  test("focused elements are not obscured by sticky header", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto("/recommendations/");
+
+    const header = page.locator("header.headerbar");
+    await expect(header).toBeVisible();
+
+    // Focus the last link in footer so Shift+Tab scrolls upward through main
+    const footerLink = page.locator("footer a[href]").last();
+    await footerLink.focus();
+
+    const obscured: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Shift+Tab");
+      const check = await page.evaluate(() => {
+        const hdr = document.querySelector("header.headerbar");
+        const active = document.activeElement as HTMLElement | null;
+        if (!hdr || !active || hdr.contains(active)) {
+          return null;
+        }
+        const hRect = hdr.getBoundingClientRect();
+        const aRect = active.getBoundingClientRect();
+        if (aRect.width === 0 || aRect.height === 0) {
+          return null;
+        }
+        // Check if sticky header overlaps the focused element
+        const overlapsHorizontally =
+          aRect.right > hRect.left && aRect.left < hRect.right;
+        const overlapsVertically =
+          aRect.top < hRect.bottom && aRect.bottom > hRect.top;
+        if (overlapsHorizontally && overlapsVertically) {
+          const text = (active.textContent || "").trim().slice(0, 30);
+          return `${active.tagName} ("${text}") top=${aRect.top.toFixed(1)} < header.bottom=${hRect.bottom.toFixed(1)}`;
+        }
+        return null;
+      });
+      if (check) {
+        obscured.push(check);
+      }
+    }
+
+    expect(
+      obscured,
+      "Focused elements must not be obscured by sticky header",
+    ).toEqual([]);
+  });
 });

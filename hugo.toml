@@ -49,6 +49,10 @@ hint = 'photo'
 quality = 85
 resampleFilter = 'lanczos'
 
+  [imaging.avif]
+  hint = 'photo'
+  quality = 75
+
 [build]
   # Build options for better performance and security
   buildStats = { enable = true }
