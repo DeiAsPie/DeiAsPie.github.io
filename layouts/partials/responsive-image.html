@@ -26,7 +26,37 @@ there is one block to maintain. Anything else is a raster resource and gets the
   -}} {{- $final = printf "/%s" $src -}} {{- end -}} {{- $simpleSrc = $final |
   relURL -}} {{- else if $res -}} {{- $ext := lower $res.MediaType.SubType -}}
   {{- if or (eq $ext "svg") (eq $ext "svg+xml") -}} {{- $simpleSrc =
-  $res.RelPermalink -}} {{- end -}} {{- end -}} {{- if $simpleSrc -}}
+  $res.RelPermalink -}}
+  {{- if or (le $paramWidth 0) (le $paramHeight 0) -}}
+    {{- $svgTag := index (findRE `(?is)<svg\b[^>]*>` $res.Content 1) 0 | default "" -}}
+    {{- if $svgTag -}}
+      {{- $vbMatch := findRE `(?i)\bviewBox\s*=\s*["'][^"']+["']` $svgTag 1 -}}
+      {{- if gt (len $vbMatch) 0 -}}
+        {{- $vbVal := replaceRE `(?i)^viewBox\s*=\s*["']|["']$` "" (index $vbMatch 0) -}}
+        {{- $parts := findRE `[-+]?[0-9]*\.?[0-9]+` $vbVal -}}
+        {{- if ge (len $parts) 4 -}}
+          {{- $vbW := float (index $parts 2) -}}
+          {{- $vbH := float (index $parts 3) -}}
+          {{- if and (gt $vbW 0.0) (gt $vbH 0.0) -}}
+            {{- $paramWidth = int (math.Round $vbW) -}}
+            {{- $paramHeight = int (math.Round $vbH) -}}
+          {{- end -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $wMatch := findRE `(?i)\bwidth\s*=\s*["'][0-9]*\.?[0-9]+` $svgTag 1 -}}
+        {{- $hMatch := findRE `(?i)\bheight\s*=\s*["'][0-9]*\.?[0-9]+` $svgTag 1 -}}
+        {{- if and (gt (len $wMatch) 0) (gt (len $hMatch) 0) -}}
+          {{- $wVal := float (replaceRE `(?i)^width\s*=\s*["']` "" (index $wMatch 0)) -}}
+          {{- $hVal := float (replaceRE `(?i)^height\s*=\s*["']` "" (index $hMatch 0)) -}}
+          {{- if and (gt $wVal 0.0) (gt $hVal 0.0) -}}
+            {{- $paramWidth = int (math.Round $wVal) -}}
+            {{- $paramHeight = int (math.Round $hVal) -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- end -}} {{- end -}} {{- if $simpleSrc -}}
   <img
     class="{{ $class }}"
     src="{{ $simpleSrc }}"
