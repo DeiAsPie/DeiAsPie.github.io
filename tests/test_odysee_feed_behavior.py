@@ -1,8 +1,13 @@
 import datetime
 import email.utils
 import http.server
+import os
+import pathlib
 import re
+import shutil
 import socket
+import subprocess
+import tempfile
 import unittest
 
 from hugo_site import (
@@ -170,7 +175,7 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Odysee fetch error for channel {HANDLE}", result.stderr)
 
-    def test_http_500_and_503_fail_build_after_retry_and_name_channel(self):
+    def test_http_500_and_503_are_skipped_with_warning_after_retry(self):
         replies = {
             "500": (500, "text/plain", "Internal Server Error"),
             "503": (503, "text/html", "<html>Service Unavailable</html>"),
@@ -178,10 +183,12 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         for status, (code, content_type, body) in replies.items():
             with self.subTest(status=status):
                 self.server.reply = (code, content_type, body.encode("utf-8"))
-                result, _ = self._build(timeout="5s")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(f"Odysee fetch error for channel {HANDLE}", result.stderr)
+                result, destination = self._build(timeout="5s")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"Odysee feed for channel {HANDLE}", result.stderr)
+                self.assertIn("skipping", result.stderr)
                 self.assertIn("configured to 5s", result.stderr)
+                self.assertNotIn("Latest on Odysee", self._homepage(destination))
 
     def test_bad_xml_fails_build_and_names_channel(self):
         truncated = _rss(_item("Truncated fixture", pub_date=_pub_date(1), link="https://odysee.com/@DeiAsPie:1/t"))
@@ -247,6 +254,55 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         for title in ("Block Mails On Gmail", "Let Us BEGIN"):
             with self.subTest(title=title):
                 self.assertNotIn(title, html)
+
+
+class TestBuildSiteCiAnnotation(unittest.TestCase):
+    """Emits a GitHub Actions ::warning:: annotation for Odysee feed skip warnings."""
+
+    def _run_build_script(self, stderr_lines, github_actions):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="build-site-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        fake_hugo = tmp / "hugo"
+        fake_hugo.write_text(
+            "#!/bin/sh\n" + "".join(f'printf "%s\\n" "{line}" >&2\n' for line in stderr_lines),
+            encoding="utf-8",
+        )
+        fake_hugo.chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_ACTIONS"}
+        env["PATH"] = f"{tmp}:{env.get('PATH', '')}"
+        if github_actions is not None:
+            env["GITHUB_ACTIONS"] = github_actions
+        return subprocess.run(
+            ["node", str(ROOT / "scripts" / "build_site.js")],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_ci_emits_warning_annotation_for_feed_skip_only(self):
+        result = self._run_build_script(
+            [
+                "WARN  deprecated: ignore me",
+                "WARN  Odysee feed for channel @DeiAsPie:1 returned 5xx after retry, skipping: 503",
+            ],
+            github_actions="true",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "\n::warning::Odysee feed for channel @DeiAsPie:1 returned 5xx after retry, skipping: 503\n",
+            f"\n{result.stdout}",
+        )
+        self.assertNotIn("::warning::deprecated", result.stdout)
+
+    def test_local_build_does_not_emit_ci_annotation(self):
+        result = self._run_build_script(
+            ["WARN  Odysee feed for channel @DeiAsPie:1 returned 5xx after retry, skipping: 503"],
+            github_actions=None,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("::warning::", result.stdout)
 
 
 if __name__ == "__main__":
