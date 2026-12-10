@@ -8,7 +8,7 @@ The site also lists Economics and Finance courses as secondary content, outside 
 
 ## Features
 
-- WebP images with responsive srcsets, lazy loading, speculation-rules prefetching
+- AVIF/WebP images with responsive srcsets, lazy loading, speculation-rules prefetching
 - Content Security Policy, Subresource Integrity, secure Hugo configuration
 - Hugo + Tailwind CSS v4, responsive design, dark mode support
 - Playwright E2E, Axe accessibility audits, Lighthouse performance checks
@@ -80,7 +80,7 @@ Key paths used by the site:
 
 Responsive optimization:
 
-- Partial `responsive-image.html` auto-generates multiple widths (WebP + original) and emits `<picture>` with `srcset` & `sizes`.
+- Partial `responsive-image.html` auto-generates multiple widths (AVIF + WebP + original) and emits `<picture>` with `srcset` & `sizes`.
 - Pages default widths: `320,480,640,800,1024`; cards: `200,320,400`.
 - Remote URLs & SVG images bypass processing.
 - Fallback letter tile is shown when no image exists.
@@ -271,7 +271,7 @@ Goldmark is configured with `unsafe = false` for improved security; raw HTML in 
 
 ## Images and LCP preloading
 
-- `layouts/partials/responsive-image.html` generates responsive WebP images with width/height, lazy by default.
+- `layouts/partials/responsive-image.html` generates responsive AVIF/WebP images with width/height, lazy by default.
 - Set `Preload=true` for hero images to emit `<link rel="preload" as="image">` and consider `FetchPriority` = `high`.
 
 ## Badges and versions

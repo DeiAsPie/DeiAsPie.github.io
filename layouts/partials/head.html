@@ -3,6 +3,7 @@ partialCached "head-assets.html" . "global-assets" }}
 
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="referrer" content="strict-origin-when-cross-origin" />
 <title>{{ if .Title }}{{ .Title }} | {{ end }}{{ .Site.Title }}</title>
 {{ $desc := .Params.description | default .Params.summary | default .Summary |
 default .Site.Params.description | default .Site.Title | plainify | htmlEscape
