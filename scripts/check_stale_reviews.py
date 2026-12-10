@@ -222,7 +222,10 @@ def format_markdown_report(
     ]
 
     if overdue_count == 0:
-        lines.append(f"All recommendations have been reviewed within the {threshold_days}-day window.")
+        if invalid_dates:
+            lines.append(f"No recommendation is overdue within the {threshold_days}-day window.")
+        else:
+            lines.append(f"All recommendations have been reviewed within the {threshold_days}-day window.")
         lines.extend(format_invalid_dates_section(invalid_dates))
         return "\n".join(lines) + "\n"
 
