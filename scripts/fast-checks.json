@@ -1,5 +1,9 @@
 [
   {
+    "name": "Lint content quality",
+    "command": "npm run lint:content"
+  },
+  {
     "name": "Build site (production)",
     "command": "npm run build"
   },
@@ -10,10 +14,6 @@
   {
     "name": "Check image quality budgets",
     "command": "npm run size:images:check"
-  },
-  {
-    "name": "Lint content quality",
-    "command": "npm run lint:content"
   },
   {
     "name": "Lint markdown",

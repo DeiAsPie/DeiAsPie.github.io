@@ -120,6 +120,17 @@ class TestWorkflowGate(unittest.TestCase):
                     f"verify must have step {name!r} running {command!r}",
                 )
 
+    def test_verify_runs_fast_checks_in_order(self):
+        """Fast-check steps in verify appear in the exact order of scripts/fast-checks.json."""
+        steps = re.split(r"^      - name:", self.verify, flags=re.MULTILINE)[1:]
+        fast_check_names = {name for name, _ in FAST_CHECKS}
+        found = [
+            step.split("\n", 1)[0].strip()
+            for step in steps
+            if step.split("\n", 1)[0].strip() in fast_check_names
+        ]
+        self.assertEqual(found, [name for name, _ in FAST_CHECKS])
+
     def test_verify_has_no_continue_on_error(self):
         """verify failures must block publish."""
         self.assertNotIn("continue-on-error", self.verify)

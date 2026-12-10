@@ -26,7 +26,7 @@
     "audit:artifacts": "python3 scripts/audit_artifacts.py",
     "audit:artifacts:fix": "python3 scripts/audit_artifacts.py --fix",
     "axe": "AXE_URLS='http://localhost:8080/' node scripts/run_axe.mjs",
-    "build": "hugo --minify --gc",
+    "build": "node scripts/build_site.js",
     "build:css": "tailwindcss -i ./assets/css/main.css -o ./assets/gen/tailwind.css --minify",
     "dev": "hugo --minify --gc && hugo server --disableFastRender --ignoreCache --noHTTPCache",
     "lint:markdown": "markdownlint-cli2 \"**/*.md\"",
@@ -40,5 +40,5 @@
     "test:e2e": "playwright test --project=chromium --project=firefox",
     "test:smoke": "playwright test --project=smoke-tests"
   },
-  "version": "3.5.0"
+  "version": "3.6.0"
 }
