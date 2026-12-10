@@ -36,26 +36,21 @@ class TestDocTruth(unittest.TestCase):
         )
 
     def test_image_format_parity(self):
-        """Assert responsive-image.html does not generate AVIF and README.md does not claim AVIF."""
-        self.assertNotIn(
+        """Assert responsive-image.html generates AVIF and WebP and README.md documents AVIF/WebP."""
+        self.assertIn(
             "image/avif",
             self.responsive_image_text,
-            "layouts/partials/responsive-image.html does not generate AVIF",
+            "layouts/partials/responsive-image.html must generate AVIF",
         )
         self.assertIn(
             "image/webp",
             self.responsive_image_text,
             "layouts/partials/responsive-image.html must generate WebP",
         )
-        self.assertNotIn(
+        self.assertIn(
             "AVIF/WebP",
             self.readme_text,
-            "README.md must not claim AVIF/WebP image generation when AVIF is not generated",
-        )
-        self.assertIn(
-            "WebP",
-            self.readme_text,
-            "README.md must document WebP image generation",
+            "README.md must document AVIF/WebP image generation",
         )
 
     def test_audit_ci_parity(self):

@@ -55,10 +55,12 @@ there is one block to maintain. Anything else is a raster resource and gets the
     decoding="async"
     fetchpriority="{{ $fetchPriority }}"
   />
-  {{- else if $res -}} {{- $webpSet := slice -}} {{- $origSet := slice -}} {{-
-  $maxWidth := 0 -}} {{- range $widths -}} {{- $w := . -}} {{- if ge $res.Width
-  $w -}} {{- $webp := $res.Resize (printf "%dx webp q80" $w) -}} {{- $orig :=
-  $res.Resize (printf "%dx q80" $w) -}} {{- $webpSet = $webpSet | append (printf
+  {{- else if $res -}} {{- $avifSet := slice -}} {{- $webpSet := slice -}} {{-
+  $origSet := slice -}} {{- $maxWidth := 0 -}} {{- range $widths -}} {{- $w := .
+  -}} {{- if ge $res.Width $w -}} {{- $avif := $res.Resize (printf "%dx avif"
+  $w) -}} {{- $webp := $res.Resize (printf "%dx webp q80" $w) -}} {{- $orig :=
+  $res.Resize (printf "%dx q80" $w) -}} {{- $avifSet = $avifSet | append (printf
+  "%s %dw" $avif.RelPermalink $w) -}} {{- $webpSet = $webpSet | append (printf
   "%s %dw" $webp.RelPermalink $w) -}} {{- $origSet = $origSet | append (printf
   "%s %dw" $orig.RelPermalink $w) -}} {{- if gt $w $maxWidth }}{{ $maxWidth = $w
   }}{{ end -}} {{- end -}} {{- end -}} {{- $fallback := $res -}} {{- if gt (len
@@ -66,7 +68,13 @@ there is one block to maintain. Anything else is a raster resource and gets the
   {{- end -}}
 
   <picture>
-    {{- if gt (len $webpSet) 0 }}
+    {{- if gt (len $avifSet) 0 }}
+    <source
+      type="image/avif"
+      srcset='{{ delimit $avifSet "," }}'
+      sizes="{{ $sizes }}"
+    />
+    {{- end }} {{- if gt (len $webpSet) 0 }}
     <source
       type="image/webp"
       srcset='{{ delimit $webpSet "," }}'

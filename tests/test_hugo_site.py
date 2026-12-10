@@ -1,4 +1,5 @@
 import pathlib
+import re
 import shutil
 import tempfile
 import unittest
@@ -27,6 +28,21 @@ class TestCopySiteSkipsLocalToolState(unittest.TestCase):
         self.assertTrue((site / "content" / "_index.md").is_file())
         self.assertFalse((site / ".claude").exists())
         self.assertFalse((site / ".mcp.json").exists())
+
+
+def test_built_pages_include_referrer_meta_tag():
+    """Built HTML pages include the static strict-origin-when-cross-origin referrer policy."""
+    site = hugo_site.copy_site()
+    work = pathlib.Path(tempfile.mkdtemp())
+    try:
+        result, destination = hugo_site.build_site(site, work, "")
+        assert result.returncode == 0, f"hugo failed: {result.stderr}"
+        html = (destination / "index.html").read_text(encoding="utf-8")
+        pattern = r'<meta\b[^>]*name=["\']?referrer["\']?[^>]*content=["\']?strict-origin-when-cross-origin["\']?'
+        assert re.search(pattern, html) is not None, "Missing referrer meta tag in built index.html"
+    finally:
+        shutil.rmtree(site, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":
