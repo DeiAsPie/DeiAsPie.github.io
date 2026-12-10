@@ -30,19 +30,61 @@ class TestCopySiteSkipsLocalToolState(unittest.TestCase):
         self.assertFalse((site / ".mcp.json").exists())
 
 
-def test_built_pages_include_referrer_meta_tag():
-    """Built HTML pages include the static strict-origin-when-cross-origin referrer policy."""
-    site = hugo_site.copy_site()
-    work = pathlib.Path(tempfile.mkdtemp())
-    try:
+class TestBuiltSiteOutput(unittest.TestCase):
+    def _build_site_copy(self, prepare=None):
+        """Copy the site, optionally customize it, build with Hugo, and return the output path."""
+        site = hugo_site.copy_site()
+        self.addCleanup(shutil.rmtree, site, True)
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        if prepare is not None:
+            prepare(site)
         result, destination = hugo_site.build_site(site, work, "")
-        assert result.returncode == 0, f"hugo failed: {result.stderr}"
+        self.assertEqual(result.returncode, 0, f"hugo failed: {result.stderr}")
+        return destination
+
+    def test_built_pages_include_referrer_meta_tag(self):
+        """Built HTML pages include the static strict-origin-when-cross-origin referrer policy."""
+        destination = self._build_site_copy()
         html = (destination / "index.html").read_text(encoding="utf-8")
         pattern = r'<meta\b[^>]*name=["\']?referrer["\']?[^>]*content=["\']?strict-origin-when-cross-origin["\']?'
-        assert re.search(pattern, html) is not None, "Missing referrer meta tag in built index.html"
-    finally:
-        shutil.rmtree(site, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
+        self.assertRegex(html, pattern, "Missing referrer meta tag in built index.html")
+
+    def test_responsive_picture_includes_avif_before_webp(self):
+        """Built raster <picture> elements emit an image/avif <source> before image/webp and <img>."""
+
+        def add_sample_bundle(site):
+            bundle = site / "content" / "sample-item"
+            bundle.mkdir(parents=True, exist_ok=True)
+            (bundle / "index.md").write_text(
+                '---\ntitle: "Sample Item"\nimage: "cover.png"\n---\n',
+                encoding="utf-8",
+            )
+            src_img = (
+                hugo_site.ROOT
+                / "content"
+                / "recommendations"
+                / "courses"
+                / "advanced-algorithms"
+                / "advancedAlgo.png"
+            )
+            shutil.copy(src_img, bundle / "cover.png")
+
+        destination = self._build_site_copy(prepare=add_sample_bundle)
+        html = (destination / "sample-item" / "index.html").read_text(encoding="utf-8")
+        picture_match = re.search(r"<picture>.*?</picture>", html, re.DOTALL)
+        self.assertIsNotNone(picture_match, "Expected <picture> element in rendered HTML")
+        picture = picture_match.group(0)
+
+        avif_match = re.search(r'<source\b[^>]*type=["\']?image/avif["\']?', picture)
+        webp_match = re.search(r'<source\b[^>]*type=["\']?image/webp["\']?', picture)
+        img_match = re.search(r"<img\b", picture)
+
+        self.assertIsNotNone(avif_match, f"Missing image/avif <source> in: {picture}")
+        self.assertIsNotNone(webp_match, f"Missing image/webp <source> in: {picture}")
+        self.assertIsNotNone(img_match, f"Missing fallback <img> in: {picture}")
+        self.assertLess(avif_match.start(), webp_match.start(), f"Expected avif < webp in: {picture}")
+        self.assertLess(webp_match.start(), img_match.start(), f"Expected webp < img in: {picture}")
 
 
 if __name__ == "__main__":

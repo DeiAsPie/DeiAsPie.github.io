@@ -96,25 +96,29 @@ class FastChecksRunnerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
 
 
-def test_biome_version_and_lint():
-    """Package manifest, Biome schema, and installed Biome binary all use 2.6.10."""
-    expected = "2.6.10"
-    package_data = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-    biome_spec = package_data["devDependencies"]["@biomejs/biome"]
-    assert biome_spec.lstrip("^~") == expected
+class BiomeConfigTest(unittest.TestCase):
+    def test_biome_version_and_lint(self):
+        """Package manifest, Biome schema, and installed Biome binary all use 2.6.10."""
+        expected = "2.6.10"
+        package_data = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        biome_spec = package_data["devDependencies"]["@biomejs/biome"]
+        self.assertEqual(biome_spec.lstrip("^~"), expected)
 
-    biome_config = json.loads((ROOT / "biome.json").read_text(encoding="utf-8"))
-    assert biome_config["$schema"] == f"https://biomejs.dev/schemas/{expected}/schema.json"
+        biome_config = json.loads((ROOT / "biome.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            biome_config["$schema"],
+            f"https://biomejs.dev/schemas/{expected}/schema.json",
+        )
 
-    biome_bin = ROOT / "node_modules" / ".bin" / "biome"
-    result = subprocess.run(
-        [str(biome_bin), "--version"],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-        check=True,
-    )
-    assert expected in result.stdout
+        biome_bin = ROOT / "node_modules" / ".bin" / "biome"
+        result = subprocess.run(
+            [str(biome_bin), "--version"],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            check=True,
+        )
+        self.assertIn(expected, result.stdout)
 
 
 if __name__ == "__main__":

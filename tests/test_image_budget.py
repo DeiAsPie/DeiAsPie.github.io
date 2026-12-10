@@ -1,12 +1,8 @@
 import os
 import pathlib
-import re
-import shutil
 import subprocess
 import tempfile
 import unittest
-
-import hugo_site
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check_image_budgets.js"
@@ -125,50 +121,6 @@ class TestImageBudget(unittest.TestCase):
         rc, stdout, _ = self._invoke_script()
         self.assertEqual(rc, 0)
         self.assertIn("No images found", stdout)
-
-
-def test_responsive_picture_includes_avif_before_webp():
-    """Built raster <picture> elements emit an image/avif <source> before image/webp and <img>."""
-    site = hugo_site.copy_site()
-    work = pathlib.Path(tempfile.mkdtemp())
-    try:
-        bundle = site / "content" / "sample-item"
-        bundle.mkdir(parents=True, exist_ok=True)
-        (bundle / "index.md").write_text(
-            '---\ntitle: "Sample Item"\nimage: "cover.png"\n---\n',
-            encoding="utf-8",
-        )
-        src_img = (
-            ROOT
-            / "content"
-            / "recommendations"
-            / "courses"
-            / "advanced-algorithms"
-            / "advancedAlgo.png"
-        )
-        shutil.copy(src_img, bundle / "cover.png")
-
-        result, destination = hugo_site.build_site(site, work, "")
-        assert result.returncode == 0, f"hugo failed: {result.stderr}"
-
-        html = (destination / "sample-item" / "index.html").read_text(encoding="utf-8")
-        picture_match = re.search(r"<picture>.*?</picture>", html, re.DOTALL)
-        assert picture_match is not None, "Expected <picture> element in rendered HTML"
-        picture = picture_match.group(0)
-
-        avif_match = re.search(r'<source\b[^>]*type=["\']?image/avif["\']?', picture)
-        webp_match = re.search(r'<source\b[^>]*type=["\']?image/webp["\']?', picture)
-        img_match = re.search(r"<img\b", picture)
-
-        assert avif_match is not None, f"Missing image/avif <source> in: {picture}"
-        assert webp_match is not None, f"Missing image/webp <source> in: {picture}"
-        assert img_match is not None, f"Missing fallback <img> in: {picture}"
-        assert avif_match.start() < webp_match.start() < img_match.start(), (
-            f"Expected avif < webp < img order in: {picture}"
-        )
-    finally:
-        shutil.rmtree(site, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

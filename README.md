@@ -15,7 +15,7 @@ The site also lists Economics and Finance courses as secondary content, outside 
 
 ## Local development
 
-Prereqs: [mise](https://mise.jdx.dev), or Hugo Extended 0.162.1 and Node.js 22.
+Prereqs: [mise](https://mise.jdx.dev), or Hugo 0.172.0 and Node.js 26.
 
 Using mise (recommended):
 
@@ -33,7 +33,7 @@ hugo server -D
 Without mise:
 
 ```fish
-# Ensure node 22 and hugo-extended 0.162.1 are installed separately
+# Ensure Node.js 26 and Hugo 0.172.0 are installed separately
 npm install
 hugo server -D
 ```
@@ -155,7 +155,7 @@ Pushes to `main` run one pipeline in `.github/workflows/ci.yml`. The `verify` jo
 
 CI notes:
 
-- Uses Hugo Extended 0.162.1 (pinned in mise.toml) for consistent image-processing features.
+- Uses Hugo 0.172.0 (pinned in mise.toml) for consistent image-processing features.
 - Publishes a `.nojekyll` file to prevent GitHub Pages from altering output.
 - Old URLs are preserved using `aliases` in front matter; keep aliases when renaming/moving content.
 
@@ -282,4 +282,4 @@ Add the CI badge after the workflow is on default branch:
 ![CI](https://github.com/<user>/<repo>/actions/workflows/ci.yml/badge.svg)
 ```
 
-This project prefers latest stable tool versions (Node LTS, Hugo extended latest, GitHub Actions latest major). CI pins major ranges only.
+This project pins tool versions in `mise.toml` (Node.js 26, Hugo 0.172.0) and pins GitHub Actions to commit SHAs in CI.
