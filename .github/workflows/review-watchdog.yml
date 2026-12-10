@@ -34,15 +34,19 @@ jobs:
           python3 scripts/check_stale_reviews.py --days "$THRESHOLD_DAYS" --json --report-file stale_report.md > stale_report.json
           cat stale_report.md
 
-          OVERDUE_COUNT=$(jq '.overdue_count' stale_report.json)
+          OVERDUE_COUNT=$(jq '.overdue_count // 0' stale_report.json)
+          INVALID_COUNT=$(jq '(.invalid_dates // []) | length' stale_report.json)
+          # An invalid review date opens the same issue as an overdue page.
+          ISSUE_COUNT=$((OVERDUE_COUNT + INVALID_COUNT))
           echo "Overdue count: $OVERDUE_COUNT"
+          echo "Invalid review date count: $INVALID_COUNT"
 
           # Ensure label exists
           gh label create review-overdue --description "Tracks overdue recommendation reviews" --color "d73a4a" --force 2>/dev/null || true
 
           EXISTING_ISSUES=$(gh issue list --label review-overdue --state open --json number --jq '.[].number' | sort -n)
 
-          if [ "$OVERDUE_COUNT" -gt 0 ]; then
+          if [ "$ISSUE_COUNT" -gt 0 ]; then
             FIRST_ISSUE=$(echo "$EXISTING_ISSUES" | head -n 1)
             if [ -n "$FIRST_ISSUE" ]; then
               echo "Updating existing issue #$FIRST_ISSUE..."
