@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.7.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.6.0...DeiAsPie.github.io-v3.7.0) (2026-12-10)
+
+
+### Features
+
+* **feed:** skip 5xx replies after retry with CI warning ([3d8e5b1](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/3d8e5b171d54fde86fe7b7f9bcf1235c639493b6))
+* skip 5xx feed errors and lint content before build ([72d4455](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/72d44551de30e048cd24aec5f257d2afc47af2f3))
+
+
+### Bug Fixes
+
+* **ci:** run content lint before site build ([6287dbf](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/6287dbf0312af7be3c7be6533ccef542db4cb520))
+
 ## [3.6.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.5.0...DeiAsPie.github.io-v3.6.0) (2026-12-10)
 
 
