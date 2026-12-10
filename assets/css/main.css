@@ -152,6 +152,11 @@
   --color-focus-ring-special: var(--adw-accent);
 }
 
+/* Ensure keyboard focus and fragment navigation clear the sticky header */
+html {
+  scroll-padding-top: 5rem;
+}
+
 /* Adwaita windows sit on window_bg, content sits on view_bg */
 body {
   background-color: var(--adw-window-bg);

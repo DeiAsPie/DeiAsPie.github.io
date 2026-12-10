@@ -1,3 +1,4 @@
+import json
 import pathlib
 import re
 import tomllib
@@ -236,6 +237,22 @@ class TestWorkflowGate(unittest.TestCase):
             r"uses:\s+jdx/mise-action@[0-9a-f]{40}",
         )
         self.assertIn("install_args: --locked", watchdog_text)
+
+    def test_lighthouserc_core_web_vitals_assertions(self):
+        """ci/lighthouserc.json enforces explicit Core Web Vitals thresholds."""
+        cfg = json.loads((ROOT / "ci" / "lighthouserc.json").read_text(encoding="utf-8"))
+        assertions = cfg.get("ci", {}).get("assert", {}).get("assertions", {})
+        expected = {
+            "largest-contentful-paint": 2500,
+            "cumulative-layout-shift": 0.1,
+            "total-blocking-time": 200,
+        }
+        for metric, threshold in expected.items():
+            with self.subTest(metric=metric):
+                self.assertIn(metric, assertions)
+                level, opts = assertions[metric]
+                self.assertEqual(level, "error")
+                self.assertEqual(opts.get("maxNumericValue"), threshold)
 
 
 if __name__ == "__main__":
