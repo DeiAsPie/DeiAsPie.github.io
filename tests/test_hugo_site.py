@@ -29,6 +29,12 @@ class TestCopySiteSkipsLocalToolState(unittest.TestCase):
         self.assertFalse((site / ".claude").exists())
         self.assertFalse((site / ".mcp.json").exists())
 
+    def test_copy_site_copies_requested_content_dirs(self):
+        site = hugo_site.copy_site(content_dirs=("tags",))
+        self.addCleanup(shutil.rmtree, site, True)
+        self.assertTrue((site / "content" / "tags" / "_content.gotmpl").is_file())
+        self.assertFalse((site / "content" / "recommendations").exists())
+
 
 class TestBuiltSiteOutput(unittest.TestCase):
     def _build_site_copy(self, prepare=None):

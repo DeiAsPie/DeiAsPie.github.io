@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from fast_checks_list import load_list
+from hugo_site import copy_fast_checks_site, stage_article
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "run_fast_checks.js"
@@ -57,14 +58,17 @@ class FastChecksRunnerTest(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="fast-checks-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
-    def run_runner(self, checks):
+    def run_runner(self, checks, root=None):
         list_path = self.tmp / "checks.json"
         list_path.write_text(
             json.dumps([{"name": n, "command": c} for n, c in checks]),
             encoding="utf-8",
         )
+        cmd = ["node", str(RUNNER), str(list_path)]
+        if root is not None:
+            cmd.append(str(root))
         return subprocess.run(
-            ["node", str(RUNNER), str(list_path)],
+            cmd,
             capture_output=True,
             text=True,
             cwd=self.tmp,
@@ -95,23 +99,40 @@ class FastChecksRunnerTest(unittest.TestCase):
         result = self.run_runner([("Exit three", "exit 3")])
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
 
+    def test_defaults_to_repo_root_when_no_root_override_is_passed(self):
+        """Without a root override, checks run in the repository root even when invoked from another cwd."""
+        result = self.run_runner([("Print root", "pwd")])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(str(ROOT.resolve()), result.stdout)
+
+    def test_uses_explicit_root_override_when_passed(self):
+        """An explicit root override sets the working directory for every check."""
+        override = self.tmp / "custom-root"
+        override.mkdir()
+        result = self.run_runner([("Print root", "pwd")], root=override)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(str(override.resolve()), result.stdout)
+
     def test_impossible_review_date_surfaces_content_lint_error_before_build(self):
         """An impossible review date fails Lint content quality before Build site (production) runs."""
-        fixture_dir = ROOT / "content" / "recommendations" / "_test_fast_checks_bad_date"
-        self.addCleanup(shutil.rmtree, fixture_dir, ignore_errors=True)
-        fixture_dir.mkdir(parents=True, exist_ok=True)
-        (fixture_dir / "index.md").write_text(
+        site = copy_fast_checks_site()
+        self.addCleanup(shutil.rmtree, site, True)
+        stage_article(
+            site,
+            "recommendations/_test_fast_checks_bad_date",
             "---\ntitle: Bad Review Date\ndate: 2026-01-01\nlastReviewed: 2026-02-31\n---\n# Bad Review Date\n",
-            encoding="utf-8",
         )
         checks = [(name, cmd) for name, cmd in load_list() if name != "Run tests"]
-        result = self.run_runner(checks)
+        result = self.run_runner(checks, root=site)
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output)
         self.assertIn("Fast check failed: Lint content quality", output)
         self.assertIn("Invalid lastReviewed date format in front matter", output)
         self.assertNotIn("Build site (production)", output)
         self.assertNotIn("unable to parse date", output)
+        self.assertFalse(
+            (ROOT / "content" / "recommendations" / "_test_fast_checks_bad_date").exists()
+        )
 
 
 class BiomeConfigTest(unittest.TestCase):

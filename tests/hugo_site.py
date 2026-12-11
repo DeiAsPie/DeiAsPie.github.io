@@ -52,8 +52,8 @@ def stop_server(server):
 SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
 
 
-def copy_site():
-    """A copy of the site parts of ROOT with one empty content page, for feed and tag page builds."""
+def copy_site(content_dirs=()):
+    """A copy of the site parts of ROOT with one empty content page and any requested content dirs."""
     site = pathlib.Path(tempfile.mkdtemp())
     for name in SITE_PARTS:
         source = ROOT / name
@@ -63,10 +63,34 @@ def copy_site():
             shutil.copy(source, site / name)
     (site / "content").mkdir()
     shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
+    for name in content_dirs:
+        source = ROOT / "content" / name
+        if source.is_dir():
+            shutil.copytree(source, site / "content" / name)
+        elif source.is_file():
+            shutil.copy(source, site / "content" / name)
     return site
 
 
-def build_site(site, work, config_text, env_extra=None):
+def stage_article(site, relative_dir, content):
+    """Write an index.md fixture under site/content/<relative_dir>/index.md."""
+    article_dir = site / "content" / relative_dir
+    article_dir.mkdir(parents=True, exist_ok=True)
+    (article_dir / "index.md").write_text(content, encoding="utf-8")
+
+
+def copy_fast_checks_site():
+    """Copy the site plus package.json, scripts, and a node_modules link for fast-checks runs."""
+    site = copy_site()
+    shutil.copy(ROOT / "package.json", site / "package.json")
+    shutil.copytree(ROOT / "scripts", site / "scripts")
+    node_modules = ROOT / "node_modules"
+    if node_modules.exists():
+        (site / "node_modules").symlink_to(node_modules)
+    return site
+
+
+def build_site(site, work, config_text="", env_extra=None, extra_args=()):
     """Build site into work/public with a test config. Returns (CompletedProcess, destination)."""
     config = work / "feed-test.toml"
     config.write_text(config_text, encoding="utf-8")
@@ -78,6 +102,7 @@ def build_site(site, work, config_text, env_extra=None):
         [
             "hugo", "-s", str(site), "-d", str(destination),
             "--config", f"{site / 'hugo.toml'},{config}",
+            *extra_args,
         ],
         env=env,
         capture_output=True,
