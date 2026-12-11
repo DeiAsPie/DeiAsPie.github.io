@@ -1,4 +1,5 @@
 import atexit
+import html
 import json
 import pathlib
 import re
@@ -215,6 +216,136 @@ class TestSeoJsonLd(unittest.TestCase):
                 proc = _build_site(tmp_dest)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(_date_modified(tmp_dest, "time-part"), value.split("T", 1)[0])
+        finally:
+            _cleanup_fixture()
+
+    def test_jsonld_description_preserves_raw_characters(self):
+        """Verify JSON-LD description is not double-encoded when description has quotes and ampersands."""
+        raw_desc = 'Privacy & security "essentials" for 2026'
+        FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
+        (FIXTURE_DIR / "index.md").write_text(
+            "---\n"
+            "title: Test Escaping Sample\n"
+            "date: 2025-01-01\n"
+            f"description: '{raw_desc}'\n"
+            "---\n"
+            "# Test Escaping Sample\n",
+            encoding="utf-8",
+        )
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                rendered_file = pathlib.Path(tmp_dest) / "recommendations" / "_test_review_sample" / "index.html"
+                content = rendered_file.read_text(encoding="utf-8")
+                match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', content, re.DOTALL)
+                self.assertIsNotNone(match)
+                data = json.loads(match.group(1))
+                articles = [item for item in data.get("@graph", []) if item.get("@type") == "Article"]
+                self.assertEqual(len(articles), 1)
+                self.assertEqual(articles[0]["description"], raw_desc)
+        finally:
+            _cleanup_fixture()
+
+    def test_description_fallback_matches_across_meta_og_and_jsonld(self):
+        """Verify description fallback matches across meta description, og:description, and Article JSON-LD."""
+        cases = {
+            "from-description": (
+                "---\ntitle: Desc Case\ndate: 2025-01-01\ndescription: Explicit description\nsummary: Ignored summary\n---\nBody text\n",
+                "Explicit description",
+            ),
+            "from-summary": (
+                "---\ntitle: Summary Case\ndate: 2025-01-01\nsummary: Explicit summary\n---\nBody text\n",
+                "Explicit summary",
+            ),
+            "from-auto-summary": (
+                "---\ntitle: Auto Summary Case\ndate: 2025-01-01\n---\nAuto summary from body.\n",
+                "Auto summary from body.",
+            ),
+            "from-site-fallback": (
+                "---\ntitle: Empty Body Case\ndate: 2025-01-01\n---\n",
+                None,
+            ),
+        }
+        _cleanup_fixture()
+        for slug, (md_text, _) in cases.items():
+            page_dir = KEYS_FIXTURE_DIR / slug
+            page_dir.mkdir(parents=True, exist_ok=True)
+            (page_dir / "index.md").write_text(md_text, encoding="utf-8")
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                for slug, (_, expected) in cases.items():
+                    with self.subTest(case=slug):
+                        rendered = (
+                            pathlib.Path(tmp_dest) / "recommendations" / "_test_review_keys" / slug / "index.html"
+                        ).read_text(encoding="utf-8")
+                        meta_match = re.search(r'<meta\s+name=["\']?description["\']?\s+content=(?:"([^"]*)"|([^\s>]+))', rendered)
+                        og_match = re.search(r'<meta\s+property=["\']?og:description["\']?\s+content=(?:"([^"]*)"|([^\s>]+))', rendered)
+                        ld_match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', rendered, re.DOTALL)
+                        self.assertIsNotNone(meta_match, f"Missing meta description in {slug}")
+                        self.assertIsNotNone(og_match, f"Missing og:description in {slug}")
+                        self.assertIsNotNone(ld_match, f"Missing JSON-LD in {slug}")
+
+                        meta_desc = html.unescape(meta_match.group(1) if meta_match.group(1) is not None else meta_match.group(2))
+                        og_desc = html.unescape(og_match.group(1) if og_match.group(1) is not None else og_match.group(2))
+                        data = json.loads(ld_match.group(1))
+                        articles = [item for item in data.get("@graph", []) if item.get("@type") == "Article"]
+                        self.assertEqual(len(articles), 1)
+                        ld_desc = articles[0]["description"]
+
+                        self.assertEqual(meta_desc, og_desc)
+                        self.assertEqual(ld_desc, meta_desc)
+                        if expected is not None:
+                            self.assertEqual(ld_desc, expected)
+                        else:
+                            self.assertTrue(len(ld_desc) > 0)
+        finally:
+            _cleanup_fixture()
+
+    def test_og_image_prefers_logo_in_page_bundle(self):
+        """Verify og:image prefers logo.* over alphabetically earlier bundle images and falls back to default."""
+        # Minimal valid 1x1 transparent PNG
+        tiny_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
+            b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        cases = {
+            "with-logo": (["a-banner.png", "logo.png"], "logo.png"),
+            "without-logo": (["a-banner.png", "z-second.png"], "a-banner.png"),
+            "no-images": ([], "images/og-default.png"),
+        }
+        _cleanup_fixture()
+        for slug, (files, _) in cases.items():
+            page_dir = KEYS_FIXTURE_DIR / slug
+            page_dir.mkdir(parents=True, exist_ok=True)
+            (page_dir / "index.md").write_text(
+                f"---\ntitle: OG Image {slug}\ndate: 2025-01-01\ndescription: OG test\n---\n# OG\n",
+                encoding="utf-8",
+            )
+            for fname in files:
+                (page_dir / fname).write_bytes(tiny_png)
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dest:
+                proc = _build_site(tmp_dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                for slug, (_, expected_suffix) in cases.items():
+                    with self.subTest(case=slug):
+                        rendered = (
+                            pathlib.Path(tmp_dest) / "recommendations" / "_test_review_keys" / slug / "index.html"
+                        ).read_text(encoding="utf-8")
+                        og_match = re.search(
+                            r'<meta\s+property=["\']?og:image["\']?\s+content=(?:"([^"]*)"|([^\s>]+))',
+                            rendered,
+                        )
+                        self.assertIsNotNone(og_match, f"Missing og:image in {slug}")
+                        og_img = og_match.group(1) if og_match.group(1) is not None else og_match.group(2)
+                        self.assertTrue(
+                            og_img.endswith(expected_suffix),
+                            f"Expected og:image to end with {expected_suffix!r}, got {og_img!r}",
+                        )
         finally:
             _cleanup_fixture()
 
