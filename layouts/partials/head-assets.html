@@ -1,5 +1,13 @@
 {{/* Extracted global assets and CSP for partialCached */}}
-{{ partial "style" (dict "path" "gen/tailwind.css") }}
+{{ $style := resources.Get "gen/tailwind.css" }}
+{{ if not hugo.IsServer }}
+  {{ $style = $style | minify | fingerprint }}
+{{ end }}
+<link
+  rel="stylesheet"
+  href="{{ $style.RelPermalink }}"
+  integrity="{{ with $style.Data.Integrity }}{{ . }}{{ end }}"
+/>
 {{ $themeScript := resources.Get "js/init-theme.js" | minify | fingerprint "sha256" }}
 <script>{{ $themeScript.Content | safeJS }}</script>
 {{ $themeHash := printf "'%s'" $themeScript.Data.Integrity }}
