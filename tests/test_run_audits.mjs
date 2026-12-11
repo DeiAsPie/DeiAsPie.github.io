@@ -300,45 +300,27 @@ describe("runAudits", () => {
       },
     );
 
-    await assert.rejects(
-      () =>
-        runAudits(
-          { publicDir, only: "axe" },
-          {
-            ...baseAdapters,
-            runAxe: async () => ({
-              results: [
-                {
-                  url: "http://localhost:8080/",
-                  violations: [{ id: "color-contrast", impact: "serious" }],
-                },
-              ],
-              failed: false,
-            }),
-          },
-        ),
-      /serious|critical/i,
-    );
-
-    await assert.rejects(
-      () =>
-        runAudits(
-          { publicDir, only: "axe" },
-          {
-            ...baseAdapters,
-            runAxe: async () => ({
-              results: [
-                {
-                  url: "http://localhost:8080/",
-                  violations: [{ id: "label", impact: "critical" }],
-                },
-              ],
-              failed: false,
-            }),
-          },
-        ),
-      /serious|critical/i,
-    );
+    for (const impact of ["serious", "critical"]) {
+      await assert.rejects(
+        () =>
+          runAudits(
+            { publicDir, only: "axe" },
+            {
+              ...baseAdapters,
+              runAxe: async () => ({
+                results: [
+                  {
+                    url: "http://localhost:8080/",
+                    violations: [{ id: `rule-${impact}`, impact }],
+                  },
+                ],
+                failed: false,
+              }),
+            },
+          ),
+        /serious|critical/i,
+      );
+    }
   });
 
   it("stops server and cleans temp config when Lighthouse fails", async () => {

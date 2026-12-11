@@ -479,27 +479,31 @@ function parseCliArgs(argv) {
     port: Number(process.env.PORT || 8080),
   };
 
+  const parsers = {
+    only: (v) => v,
+    urls: (v) => v,
+    seed: (v) => v,
+    port: (v) => Number(v),
+  };
+
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg.startsWith("--only=")) {
-      options.only = arg.slice("--only=".length);
-    } else if (arg === "--only" && i + 1 < argv.length) {
-      options.only = argv[++i];
-    } else if (arg.startsWith("--urls=")) {
-      options.urls = arg.slice("--urls=".length);
-    } else if (arg === "--urls" && i + 1 < argv.length) {
-      options.urls = argv[++i];
-    } else if (arg.startsWith("--seed=")) {
-      options.seed = arg.slice("--seed=".length);
-    } else if (arg === "--seed" && i + 1 < argv.length) {
-      options.seed = argv[++i];
-    } else if (arg.startsWith("--port=")) {
-      options.port = Number(arg.slice("--port=".length));
-    } else if (arg === "--port" && i + 1 < argv.length) {
-      options.port = Number(argv[++i]);
-    } else {
-      throw new Error(`Unknown CLI argument: ${arg}`);
+    if (arg.startsWith("--")) {
+      const eqIdx = arg.indexOf("=");
+      const flagName = eqIdx !== -1 ? arg.slice(2, eqIdx) : arg.slice(2);
+      const parseValue = Object.hasOwn(parsers, flagName)
+        ? parsers[flagName]
+        : null;
+      if (parseValue && eqIdx !== -1) {
+        options[flagName] = parseValue(arg.slice(eqIdx + 1));
+        continue;
+      }
+      if (parseValue && i + 1 < argv.length) {
+        options[flagName] = parseValue(argv[++i]);
+        continue;
+      }
     }
+    throw new Error(`Unknown CLI argument: ${arg}`);
   }
 
   if (Number.isNaN(options.port) || options.port < 0) {
