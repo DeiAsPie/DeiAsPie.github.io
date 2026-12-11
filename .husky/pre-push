@@ -1,8 +1,8 @@
 # Pre-push runs all non-Playwright CI checks locally before push, so failures
 # surface here rather than after a push.
 #
-# Lighthouse and axe run via scripts/audit.sh, the same script CI calls. They are
-# no longer local-only: run_lighthouse.mjs passes --no-sandbox, which is what the
+# Lighthouse and axe run via scripts/run_audits.mjs, the same script CI calls. They are
+# no longer local-only: run_audits.mjs passes --no-sandbox, which is what the
 # GitHub runner images need.
 #
 # The gate blocks the push on failure and has no bypass. CI still runs all checks
@@ -13,4 +13,4 @@ set -e
 
 node scripts/run_fast_checks.js
 
-sh scripts/audit.sh
+node scripts/run_audits.mjs

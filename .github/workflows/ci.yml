@@ -116,10 +116,10 @@ jobs:
       - name: Run Playwright smoke tests
         run: npm run test:smoke
 
-      # Same script the pre-push hook runs. run_lighthouse.mjs passes
+      # Same script the pre-push hook runs. run_audits.mjs passes
       # --no-sandbox, which is what the runner images require.
       - name: Run Lighthouse and axe audits
-        run: sh scripts/audit.sh
+        run: node scripts/run_audits.mjs
 
       - name: Upload test artifacts
         if: always()

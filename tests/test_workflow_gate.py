@@ -92,7 +92,7 @@ class TestWorkflowGate(unittest.TestCase):
         self.assertNotIn("browser-audit", needs_of(self.publish))
         browser_audit = job_block(self.ci_text, "browser-audit")
         self.assertIn("npm run test:smoke", browser_audit)
-        self.assertIn("scripts/audit.sh", browser_audit)
+        self.assertIn("scripts/run_audits.mjs", browser_audit)
 
     def test_publish_if_is_main_push_or_dispatch_only(self):
         """publish runs only for push or workflow_dispatch on refs/heads/main."""
