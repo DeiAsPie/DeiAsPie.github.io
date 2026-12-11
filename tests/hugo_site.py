@@ -52,23 +52,27 @@ def stop_server(server):
 SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
 
 
+def _copy_entry(source, dest):
+    """Copy a file or directory tree from source to dest."""
+    if source.is_dir():
+        shutil.copytree(source, dest)
+    elif source.is_file():
+        shutil.copy(source, dest)
+
+
 def copy_site(content_dirs=()):
     """A copy of the site parts of ROOT with one empty content page and any requested content dirs."""
     site = pathlib.Path(tempfile.mkdtemp())
-    for name in SITE_PARTS:
-        source = ROOT / name
-        if source.is_dir():
-            shutil.copytree(source, site / name)
-        elif source.is_file():
-            shutil.copy(source, site / name)
-    (site / "content").mkdir()
-    shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
-    for name in content_dirs:
-        source = ROOT / "content" / name
-        if source.is_dir():
-            shutil.copytree(source, site / "content" / name)
-        elif source.is_file():
-            shutil.copy(source, site / "content" / name)
+    try:
+        for name in SITE_PARTS:
+            _copy_entry(ROOT / name, site / name)
+        (site / "content").mkdir()
+        shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
+        for name in content_dirs:
+            _copy_entry(ROOT / "content" / name, site / "content" / name)
+    except BaseException:
+        shutil.rmtree(site, ignore_errors=True)
+        raise
     return site
 
 
@@ -82,11 +86,15 @@ def stage_article(site, relative_dir, content):
 def copy_fast_checks_site():
     """Copy the site plus package.json, scripts, and a node_modules link for fast-checks runs."""
     site = copy_site()
-    shutil.copy(ROOT / "package.json", site / "package.json")
-    shutil.copytree(ROOT / "scripts", site / "scripts")
-    node_modules = ROOT / "node_modules"
-    if node_modules.exists():
-        (site / "node_modules").symlink_to(node_modules)
+    try:
+        shutil.copy(ROOT / "package.json", site / "package.json")
+        shutil.copytree(ROOT / "scripts", site / "scripts")
+        node_modules = ROOT / "node_modules"
+        if node_modules.exists():
+            (site / "node_modules").symlink_to(node_modules)
+    except BaseException:
+        shutil.rmtree(site, ignore_errors=True)
+        raise
     return site
 
 
