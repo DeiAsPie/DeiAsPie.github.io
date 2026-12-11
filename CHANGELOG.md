@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.8.1](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.8.0...DeiAsPie.github.io-v3.8.1) (2026-12-11)
+
+
+### Miscellaneous Chores
+
+* merge ticket-137 inline asset partials ([79284e3](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/79284e3ab2829d0dfb5cde8a652f571c3f378663))
+* merge ticket-138 isolate hugo tests ([efe7f83](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/efe7f838123654e627df5a76db89a6d08fca9226))
+
 ## [3.8.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.7.1...DeiAsPie.github.io-v3.8.0) (2026-12-11)
 
 
