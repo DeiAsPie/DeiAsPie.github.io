@@ -210,8 +210,8 @@ Extending: add additional types (e.g. `SoftwareApplication`) by updating the par
 OG image selection order:
 
 1. Front matter `image` (absolute or relative)
-2. First page bundle image resource
-3. Fallback: `/favicon.svg`
+2. `logo.*` in page bundle first, then first page bundle image resource
+3. Fallback: `/images/og-default.png`
 
 ### Future SEO ideas
 
@@ -243,7 +243,7 @@ Verification runs both locally and in CI before deployment. In CI, the fast chec
 
 ### Before every push (`.husky/pre-push`)
 
-Lighthouse and Axe run against a local production build of the site via `scripts/audit.sh`. The hook blocks the push if either fails, and has no bypass.
+Lighthouse and Axe run against a local production build of the site via `scripts/run_audits.mjs`. The hook blocks the push if either fails, and has no bypass.
 
 Blocking thresholds: Performance ≥ 90, Accessibility ≥ 90, Best Practices ≥ 90, SEO ≥ 90, set in `ci/lighthouserc.json`. Axe fails on serious or critical violations only. Reports land in `ci/lighthouse/` and `ci/axe/`, both gitignored.
 
@@ -259,7 +259,7 @@ Triggers: every push, pull requests, and manual runs. Three jobs:
 
 **Gating (`verify`):** production build, CSS size budget (against the committed `css-baseline-kib.txt`), per-bundle image budgets, content lint, markdown lint, Biome, and pytest. On a push or manual run on `main`, it also uploads the Pages artifact. `publish` waits for it.
 
-**Non-blocking (`browser-audit`):** the Playwright smoke tests (Chromium only) and the Lighthouse and axe audits (`scripts/audit.sh`). It runs alongside `verify` and does not gate `publish`. A failure here still marks the workflow run as failed.
+**Non-blocking (`browser-audit`):** the Playwright smoke tests (Chromium only) and the Lighthouse and axe audits (`scripts/run_audits.mjs`). It runs alongside `verify` and does not gate `publish`. A failure here still marks the workflow run as failed.
 
 **Publish (`publish`):** runs only on a push or manual run on `main`, after `verify` passes. It deploys the artifact that `verify` uploaded, so the published site is the build that passed the checks. Pull requests never publish.
 

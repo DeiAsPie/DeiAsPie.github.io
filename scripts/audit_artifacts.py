@@ -1,30 +1,61 @@
 #!/usr/bin/env python3
+from collections.abc import Callable, Iterator, Sequence, Set as AbstractSet
+from dataclasses import dataclass
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
 
-# Configuration
+# Default configuration
 CONTENT_DIR = "content/recommendations"
 STATIC_DIR = "static/images"
-# Roots searched for references to a static image. Module-level so tests can
-# point them at a fixture tree instead of the real repository.
-SEARCH_DIRS = ["content", "layouts"]
+SEARCH_DIRS = ("content", "layouts")
 STATS_FILE = "hugo_stats.json"
 CSS_FILE = "assets/css/main.css"
-IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".svg", ".webp"}
+IMAGE_EXTS = frozenset({".avif", ".gif", ".jpg", ".jpeg", ".png", ".svg", ".webp"})
 
 # Classes added by JS or Hugo internals that might not be in stats
-WHITELIST = {
+WHITELIST = frozenset({
     "dark", "ui-ready", "js-focused", "prose", "card",
     "is-active", "has-submenu", "visually-hidden",
-}
+})
 
-def run_build() -> None:
+PathLike = str | os.PathLike[str]
+
+
+@dataclass(frozen=True)
+class AuditConfig:
+    """Explicit paths and policy for an artifact audit run."""
+
+    content_dir: PathLike = CONTENT_DIR
+    static_dir: PathLike = STATIC_DIR
+    search_dirs: Sequence[PathLike] = SEARCH_DIRS
+    stats_file: PathLike = STATS_FILE
+    css_file: PathLike = CSS_FILE
+    image_exts: AbstractSet[str] = IMAGE_EXTS
+    whitelist: AbstractSet[str] = WHITELIST
+
+
+@dataclass(frozen=True)
+class AuditResult:
+    """Finding counts returned by an artifact audit run."""
+
+    css_unused: int
+    bundle_orphans: int
+    static_orphans: int
+
+    @property
+    def total(self) -> int:
+        return self.css_unused + self.bundle_orphans + self.static_orphans
+
+
+def run_build(runner: Callable[..., object] | None = None) -> None:
     """Triggers a Hugo production build to refresh stats."""
+    exec_run = runner or subprocess.run
     try:
-        subprocess.run(["npm", "run", "build"], check=True, capture_output=True)
+        exec_run(["npm", "run", "build"], check=True, capture_output=True)
     except subprocess.CalledProcessError as e:
         if e.stdout:
             sys.stderr.write(e.stdout.decode(errors="replace"))
@@ -32,25 +63,31 @@ def run_build() -> None:
             sys.stderr.write(e.stderr.decode(errors="replace"))
         sys.exit(1)
 
-def get_used_classes() -> set[str]:
+def get_used_classes(stats_file: PathLike = STATS_FILE) -> set[str]:
     """Extracts used classes from hugo_stats.json."""
-    if not os.path.exists(STATS_FILE):
+    stats_path = pathlib.Path(stats_file)
+    if not stats_path.exists():
         # Without the stats file every class looks unused, which would report
         # the whole stylesheet as dead rather than admit the input is missing.
-        print(f"{STATS_FILE} not found. Run 'npm run build' first.", file=sys.stderr)
+        print(f"{stats_file} not found. Run 'npm run build' first.", file=sys.stderr)
         sys.exit(2)
 
-    with open(STATS_FILE) as f:
+    with open(stats_path) as f:
         data = json.load(f)
 
     return set(data.get("htmlElements", {}).get("classes", []))
 
-def audit_css(used_classes: set[str]) -> int:
+def audit_css(
+    used_classes: set[str],
+    css_file: PathLike = CSS_FILE,
+    whitelist: AbstractSet[str] = WHITELIST,
+) -> int:
     """Checks custom CSS for unused classes."""
-    if not os.path.exists(CSS_FILE):
+    css_path = pathlib.Path(css_file)
+    if not css_path.exists():
         return 0
 
-    with open(CSS_FILE) as f:
+    with open(css_path) as f:
         content = f.read()
 
     # Comments, url() targets, and quoted strings hold file extensions
@@ -73,7 +110,7 @@ def audit_css(used_classes: set[str]) -> int:
 
     unused = []
     for cls in set(found_definitions):
-        if cls not in used_classes and cls not in WHITELIST:
+        if cls not in used_classes and cls not in whitelist:
             unused.append(cls)
 
     for cls in sorted(unused):
@@ -81,23 +118,28 @@ def audit_css(used_classes: set[str]) -> int:
 
     return len(unused)
 
-def audit_leaf_bundles(fix: bool = False) -> int:
+def audit_leaf_bundles(
+    fix: bool = False,
+    content_dir: PathLike = CONTENT_DIR,
+    image_exts: AbstractSet[str] = IMAGE_EXTS,
+) -> int:
     """Checks Leaf Bundles for unreferenced images."""
-    if not os.path.isdir(CONTENT_DIR):
+    content_root = str(content_dir)
+    if not os.path.isdir(content_root):
         # os.walk on a missing directory yields nothing, which would report a
         # clean tree rather than admit it never looked at one.
-        print(f"{CONTENT_DIR} not found.", file=sys.stderr)
+        print(f"{content_dir} not found.", file=sys.stderr)
         sys.exit(2)
 
     total_orphans = 0
 
-    for root, _dirs, files in os.walk(CONTENT_DIR):
+    for root, _dirs, files in os.walk(content_root):
         if "index.md" in files:
             index_path = os.path.join(root, "index.md")
             with open(index_path, encoding="utf-8") as f:
                 content = f.read()
 
-            bundle_images = [f for f in files if os.path.splitext(f)[1].lower() in IMAGE_EXTS]
+            bundle_images = [f for f in files if os.path.splitext(f)[1].lower() in image_exts]
 
             for img in bundle_images:
                 # Is it a standard 'logo.*' used by the responsive-image partial?
@@ -122,39 +164,92 @@ def audit_leaf_bundles(fix: bool = False) -> int:
 
     return total_orphans
 
-def audit_static_images() -> int:
-    """Checks static images for project-wide reachability."""
-    if not os.path.exists(STATIC_DIR):
+def _iter_files(search_dirs: Sequence[PathLike]) -> Iterator[str]:
+    """Yields file paths under existing search directories."""
+    for search_dir in search_dirs:
+        search_root = str(search_dir)
+        if not os.path.isdir(search_root):
+            continue
+        for root, _dirs, files in os.walk(search_root):
+            for filename in files:
+                yield os.path.join(root, filename)
+
+
+def audit_static_images(
+    static_dir: PathLike = STATIC_DIR,
+    search_dirs: Sequence[PathLike] = SEARCH_DIRS,
+    image_exts: AbstractSet[str] = IMAGE_EXTS,
+) -> int:
+    """Checks static images for project-wide reachability in a single pass."""
+    static_root = str(static_dir)
+    if not os.path.isdir(static_root):
         return 0
 
-    static_images = [f for f in os.listdir(STATIC_DIR) if os.path.splitext(f)[1].lower() in IMAGE_EXTS]
-    orphans = []
+    static_images = [
+        f for f in os.listdir(static_root)
+        if os.path.splitext(f)[1].lower() in image_exts
+    ]
+    if not static_images:
+        return 0
 
-    for img in static_images:
-        found = False
+    remaining = set(static_images)
+    for file_path in _iter_files(search_dirs):
         try:
-            subprocess.run(["grep", "-r", "-F", img, *SEARCH_DIRS], check=True, capture_output=True)
-            found = True
-        except subprocess.CalledProcessError:
-            pass
+            with open(file_path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        remaining -= {img for img in remaining if img in text}
+        if not remaining:
+            break
 
-        if not found:
-            orphans.append(os.path.join(STATIC_DIR, img))
-
-    for path in sorted(orphans):
+    orphans = sorted(os.path.join(static_root, img) for img in remaining)
+    for path in orphans:
         print(f"orphan static image: {path}")
 
     return len(orphans)
 
+
+def run_audit(
+    config: AuditConfig | None = None,
+    *,
+    fix: bool = False,
+    build_runner: Callable[[], None] | None = None,
+) -> AuditResult:
+    """Runs the build and all artifact audits against the given configuration."""
+    cfg = config or AuditConfig()
+    build = build_runner or run_build
+
+    build()
+    used = get_used_classes(cfg.stats_file)
+    css_count = audit_css(used, css_file=cfg.css_file, whitelist=cfg.whitelist)
+    bundle_count = audit_leaf_bundles(
+        fix=fix, content_dir=cfg.content_dir, image_exts=cfg.image_exts
+    )
+    static_count = audit_static_images(
+        static_dir=cfg.static_dir,
+        search_dirs=cfg.search_dirs,
+        image_exts=cfg.image_exts,
+    )
+    return AuditResult(
+        css_unused=css_count,
+        bundle_orphans=bundle_count,
+        static_orphans=static_count,
+    )
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    config: AuditConfig | None = None,
+    build_runner: Callable[[], None] | None = None,
+) -> int:
+    """CLI entry point for artifact auditing."""
+    args = sys.argv[1:] if argv is None else argv
+    fix_mode = "--fix" in args
+    result = run_audit(config=config, fix=fix_mode, build_runner=build_runner)
+    return 1 if result.total > 0 else 0
+
+
 if __name__ == "__main__":
-    fix_mode = "--fix" in sys.argv
-
-    run_build()
-    used = get_used_classes()
-
-    css_count = audit_css(used)
-    bundle_count = audit_leaf_bundles(fix_mode)
-    static_count = audit_static_images()
-
-    total = css_count + bundle_count + static_count
-    sys.exit(1 if total > 0 else 0)
+    sys.exit(main())

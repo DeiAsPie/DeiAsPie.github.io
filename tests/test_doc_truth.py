@@ -54,11 +54,11 @@ class TestDocTruth(unittest.TestCase):
         )
 
     def test_audit_ci_parity(self):
-        """Assert README.md documents that scripts/audit.sh runs in CI."""
+        """Assert README.md documents that scripts/run_audits.mjs runs in CI."""
         self.assertIn(
-            "scripts/audit.sh",
+            "scripts/run_audits.mjs",
             self.ci_workflow_text,
-            ".github/workflows/ci.yml must execute scripts/audit.sh",
+            ".github/workflows/ci.yml must execute scripts/run_audits.mjs",
         )
         heading = "### On every push and pull request (`.github/workflows/ci.yml`)"
         self.assertIn(
@@ -69,9 +69,9 @@ class TestDocTruth(unittest.TestCase):
         ci_tail = self.readme_text.split(heading)[1]
         ci_section = re.split(r"(?m)^#{1,3}\s+", ci_tail)[0]
         self.assertIn(
-            "scripts/audit.sh",
+            "scripts/run_audits.mjs",
             ci_section,
-            "README.md CI section must document audit execution via scripts/audit.sh",
+            "README.md CI section must document audit execution via scripts/run_audits.mjs",
         )
 
     def test_readme_title_matches_site_title(self):

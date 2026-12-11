@@ -25,7 +25,7 @@
   "scripts": {
     "audit:artifacts": "python3 scripts/audit_artifacts.py",
     "audit:artifacts:fix": "python3 scripts/audit_artifacts.py --fix",
-    "axe": "AXE_URLS='http://localhost:8080/' node scripts/run_axe.mjs",
+    "axe": "node scripts/run_audits.mjs --only=axe --urls=http://localhost:8080/",
     "build": "node scripts/build_site.js",
     "build:css": "tailwindcss -i ./assets/css/main.css -o ./assets/gen/tailwind.css --minify",
     "dev": "hugo --minify --gc && hugo server --disableFastRender --ignoreCache --noHTTPCache",
@@ -40,5 +40,5 @@
     "test:e2e": "playwright test --project=chromium --project=firefox",
     "test:smoke": "playwright test --project=smoke-tests"
   },
-  "version": "3.7.0"
+  "version": "3.8.0"
 }

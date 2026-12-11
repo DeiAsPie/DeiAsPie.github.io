@@ -11,15 +11,20 @@ import datetime
 import json
 import pathlib
 import re
+import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import Protocol, TypedDict
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REC_DIR = ROOT / "content" / "recommendations"
 DATE_PATTERN = re.compile(r"(\d{4}-\d{2}-\d{2})")
 CALENDAR_DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+ISSUE_LABEL = "review-overdue"
+ISSUE_LABEL_DESCRIPTION = "Tracks overdue recommendation reviews"
+ISSUE_LABEL_COLOR = "d73a4a"
+ISSUE_TITLE = "Recommendation Review Overdue"
 
 
 class InvalidDate(TypedDict):
@@ -250,6 +255,148 @@ def format_markdown_report(
     return "\n".join(lines) + "\n"
 
 
+@dataclass(frozen=True)
+class CreateIssueAction:
+    """Create a new tracking issue with the given title, label, and body."""
+
+    title: str
+    label: str
+    body: str
+
+
+@dataclass(frozen=True)
+class UpdateIssueAction:
+    """Update an existing open tracking issue with the latest report body."""
+
+    number: int
+    title: str
+    body: str
+
+
+@dataclass(frozen=True)
+class CloseIssueAction:
+    """Close an open tracking issue with a comment."""
+
+    number: int
+    comment: str
+
+
+IssueAction = CreateIssueAction | UpdateIssueAction | CloseIssueAction
+
+
+class IssuePort(Protocol):
+    """Port for GitHub tracking issue lifecycle operations."""
+
+    def ensure_label(self, name: str, description: str, color: str) -> None: ...
+    def list_open_issues(self, label: str) -> list[int]: ...
+    def create_issue(self, title: str, label: str, body: str) -> None: ...
+    def update_issue(self, number: int, title: str, body: str) -> None: ...
+    def close_issue(self, number: int, comment: str) -> None: ...
+
+
+def plan_issue_actions(
+    scan_result: ScanResult,
+    open_issues: Sequence[int],
+    threshold_days: int = 90,
+    current_date: datetime.date | None = None,
+    report_body: str | None = None,
+) -> list[IssueAction]:
+    """Map scan findings and open tracking issue numbers to ordered issue actions."""
+    overdue_count = sum(1 for entry in scan_result.entries if entry["is_overdue"])
+    issue_count = overdue_count + len(scan_result.invalid_dates)
+    sorted_issues = sorted(open_issues)
+
+    if issue_count > 0:
+        body = report_body
+        if body is None:
+            effective_date = current_date or datetime.datetime.now(datetime.timezone.utc).date()
+            body = format_markdown_report(
+                scan_result.entries,
+                threshold_days=threshold_days,
+                current_date=effective_date,
+                invalid_dates=scan_result.invalid_dates,
+            )
+        if not sorted_issues:
+            return [CreateIssueAction(title=ISSUE_TITLE, label=ISSUE_LABEL, body=body)]
+        primary = sorted_issues[0]
+        actions: list[IssueAction] = [UpdateIssueAction(number=primary, title=ISSUE_TITLE, body=body)]
+        for duplicate in sorted_issues[1:]:
+            actions.append(CloseIssueAction(number=duplicate, comment=f"Closed in favor of #{primary}."))
+        return actions
+
+    resolution_comment = f"All recommendations have been reviewed within the {threshold_days}-day window."
+    return [CloseIssueAction(number=issue_num, comment=resolution_comment) for issue_num in sorted_issues]
+
+
+def sync_issues(
+    scan_result: ScanResult,
+    issue_port: IssuePort,
+    threshold_days: int = 90,
+    current_date: datetime.date | None = None,
+    report_body: str | None = None,
+) -> list[IssueAction]:
+    """Ensure the tracking label exists, reconcile open tracking issues, and return executed actions."""
+    issue_port.ensure_label(ISSUE_LABEL, ISSUE_LABEL_DESCRIPTION, ISSUE_LABEL_COLOR)
+    open_issues = issue_port.list_open_issues(ISSUE_LABEL)
+    actions = plan_issue_actions(
+        scan_result,
+        open_issues,
+        threshold_days=threshold_days,
+        current_date=current_date,
+        report_body=report_body,
+    )
+    for action in actions:
+        if isinstance(action, CreateIssueAction):
+            issue_port.create_issue(action.title, action.label, action.body)
+        elif isinstance(action, UpdateIssueAction):
+            issue_port.update_issue(action.number, action.title, action.body)
+        elif isinstance(action, CloseIssueAction):
+            issue_port.close_issue(action.number, action.comment)
+    return actions
+
+
+class GhIssuePort:
+    """Thin GitHub CLI adapter implementing IssuePort."""
+
+    def ensure_label(self, name: str, description: str, color: str) -> None:
+        subprocess.run(
+            ["gh", "label", "create", name, "--description", description, "--color", color, "--force"],
+            check=True,
+        )
+
+    def list_open_issues(self, label: str) -> list[int]:
+        proc = subprocess.run(
+            ["gh", "issue", "list", "--label", label, "--state", "open", "--json", "number"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        items = json.loads(proc.stdout or "[]")
+        return [int(item["number"]) for item in items]
+
+    def create_issue(self, title: str, label: str, body: str) -> None:
+        subprocess.run(
+            ["gh", "issue", "create", "--title", title, "--label", label, "--body-file", "-"],
+            input=body,
+            text=True,
+            check=True,
+        )
+
+    def update_issue(self, number: int, title: str, body: str) -> None:
+        subprocess.run(
+            ["gh", "issue", "edit", str(number), "--title", title, "--body-file", "-"],
+            input=body,
+            text=True,
+            check=True,
+        )
+
+    def close_issue(self, number: int, comment: str) -> None:
+        subprocess.run(
+            ["gh", "issue", "close", str(number), "--comment", comment],
+            check=True,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Scan recommendation pages for stale review dates."
@@ -282,6 +429,11 @@ def main():
         type=str,
         default=None,
         help="Path to write the formatted markdown report to",
+    )
+    parser.add_argument(
+        "--sync-github-issues",
+        action="store_true",
+        help="Reconcile GitHub tracking issues using the gh CLI",
     )
 
     args = parser.parse_args()
@@ -318,6 +470,15 @@ def main():
         print(json.dumps(payload, indent=2))
     else:
         print(report, end="")
+
+    if args.sync_github_issues:
+        sync_issues(
+            scan,
+            GhIssuePort(),
+            threshold_days=args.days,
+            current_date=current_date,
+            report_body=report,
+        )
 
 
 if __name__ == "__main__":

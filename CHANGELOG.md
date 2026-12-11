@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.8.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.7.1...DeiAsPie.github.io-v3.8.0) (2026-12-11)
+
+
+### Features
+
+* **audit:** deepen artifact audit seam and in-process image scan ([c726896](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/c726896e2913c7e0d8a754c28f48980c9706c9ca))
+
+## [3.7.1](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.7.0...DeiAsPie.github.io-v3.7.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **watchdog:** open the watchdog issue for invalid review dates ([ebb5740](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/ebb5740ad9df35d5116c12f73eb4173965480bd8))
+
 ## [3.7.0](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.6.0...DeiAsPie.github.io-v3.7.0) (2026-12-10)
 
 
