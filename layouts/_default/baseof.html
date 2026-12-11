@@ -15,6 +15,14 @@
       <main id="main" class="py-10">{{ block "main" . }}{{ end }}</main>
     </div>
     {{ partialCached "footer.html" . "global" }}
-    {{ partial "script" (dict "path" "js/init-ui.js" "defer" true) }}
+    {{- $uiScript := resources.Get "js/init-ui.js" -}}
+    {{- if not hugo.IsServer -}}
+    {{- $uiScript = $uiScript | minify | fingerprint -}}
+    {{- end -}}
+    <script
+      defer
+      src="{{ $uiScript.RelPermalink }}"
+      integrity="{{ with $uiScript.Data.Integrity }}{{ . }}{{ end }}"
+    ></script>
   </body>
 </html>
