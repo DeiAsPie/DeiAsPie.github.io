@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-from collections.abc import Callable, Sequence, Set as AbstractSet
+from collections.abc import Callable, Iterator, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import json
 import os
@@ -164,6 +164,17 @@ def audit_leaf_bundles(
 
     return total_orphans
 
+def _iter_files(search_dirs: Sequence[PathLike]) -> Iterator[str]:
+    """Yields file paths under existing search directories."""
+    for search_dir in search_dirs:
+        search_root = str(search_dir)
+        if not os.path.isdir(search_root):
+            continue
+        for root, _dirs, files in os.walk(search_root):
+            for filename in files:
+                yield os.path.join(root, filename)
+
+
 def audit_static_images(
     static_dir: PathLike = STATIC_DIR,
     search_dirs: Sequence[PathLike] = SEARCH_DIRS,
@@ -182,24 +193,13 @@ def audit_static_images(
         return 0
 
     remaining = set(static_images)
-    for search_dir in search_dirs:
-        search_root = str(search_dir)
-        if not os.path.isdir(search_root):
+    for file_path in _iter_files(search_dirs):
+        try:
+            with open(file_path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
             continue
-        for root, _dirs, files in os.walk(search_root):
-            for filename in files:
-                file_path = os.path.join(root, filename)
-                try:
-                    with open(file_path, encoding="utf-8", errors="replace") as f:
-                        text = f.read()
-                except OSError:
-                    continue
-                found = {img for img in remaining if img in text}
-                remaining -= found
-                if not remaining:
-                    break
-            if not remaining:
-                break
+        remaining -= {img for img in remaining if img in text}
         if not remaining:
             break
 

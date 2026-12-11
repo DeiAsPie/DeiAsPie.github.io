@@ -2,20 +2,20 @@
 recommendation/content pages 2. Course schema for pages under
 recommendations/courses/ 3. BreadcrumbList for all pages (except home)
 Receives (dict "Page" . "Description" $plainDesc) from head.html. */}}
-{{- $p := .Page | default . -}}
-{{- $permalink := $p.Permalink -}}
-{{- $siteTitle := $p.Site.Title | plainify -}}
+{{- $page := .Page | default . -}}
+{{- $permalink := $page.Permalink -}}
+{{- $siteTitle := $page.Site.Title | plainify -}}
 {{- $desc := .Description | default $siteTitle -}}
 {{/* Breadcrumbs: Build from current section path */}} {{ $crumbs := slice (dict
-"name" "Home" "item" $p.Site.BaseURL) }} {{/* (Omitted parent section traversal
+"name" "Home" "item" $page.Site.BaseURL) }} {{/* (Omitted parent section traversal
 since Go templates lack while; using path segments below) */}} {{/* Simpler
 approach: derive from RelPermalink segments */}} {{ $segments := (split (trim
-$p.RelPermalink "/") "/") }} {{ $pathAccum := "" }} {{ range $i,
+$page.RelPermalink "/") "/") }} {{ $pathAccum := "" }} {{ range $i,
 $seg := $segments }} {{ if ne $seg "" }} {{ $pathAccum = printf "%s/%s"
-$pathAccum $seg }} {{ $url := printf "%s%s/" $p.Site.BaseURL
+$pathAccum $seg }} {{ $url := printf "%s%s/" $page.Site.BaseURL
 (strings.TrimPrefix "/" $pathAccum) }} {{ if lt (add $i 1) (len $segments) }} {{
 $crumbs = $crumbs | append (dict "name" ($seg | humanize | title) "item" $url)
-}} {{ else }} {{ $title := (or $p.Title ($seg | humanize | title)) }} {{
+}} {{ else }} {{ $title := (or $page.Title ($seg | humanize | title)) }} {{
 $crumbs = $crumbs | append (dict "name" $title "item" $permalink) }} {{ end }}
 {{ end }} {{ end }} {{/* BreadcrumbList JSON-LD */}} {{ $breadcrumbList := dict
 "@type" "BreadcrumbList" "itemListElement" (slice ) }} {{ $listItems := slice }}
@@ -24,24 +24,24 @@ $crumbs = $crumbs | append (dict "name" $title "item" $permalink) }} {{ end }}
 ($c.name) "item" ($c.item)) }} {{ end }} {{ $breadcrumbList = merge
 $breadcrumbList (dict "itemListElement" $listItems) }} {{/* Detect if this is
 likely a course page (path contains /recommendations/courses/) */}} {{ $isCourse
-:= in $p.RelPermalink "/recommendations/courses/" }} {{/* Base Article schema */}}
-{{ $article := dict "@type" "Article" "headline" ($p.Title | default $siteTitle |
+:= in $page.RelPermalink "/recommendations/courses/" }} {{/* Base Article schema */}}
+{{ $article := dict "@type" "Article" "headline" ($page.Title | default $siteTitle |
 plainify) "description" $desc "mainEntityOfPage" (dict "@type" "WebPage" "@id"
 $permalink) "author" (dict "@type" "Organization" "name" $siteTitle) "publisher"
-(dict "@type" "Organization" "name" $siteTitle) "url" $permalink }} {{ with $p.PublishDate }}{{ $article = merge $article (dict "datePublished" (.Format "2006-01-02")) }}{{ end }}
+(dict "@type" "Organization" "name" $siteTitle) "url" $permalink }} {{ with $page.PublishDate }}{{ $article = merge $article (dict "datePublished" (.Format "2006-01-02")) }}{{ end }}
 {{ $reviewDate := "" }}
-{{ with $p.Params.lastReviewed }}{{ $reviewDate = dateFormat "2006-01-02" . }}{{ end }}
+{{ with $page.Params.lastReviewed }}{{ $reviewDate = dateFormat "2006-01-02" . }}{{ end }}
 {{ $fallbackMod := "" }}
-{{ with $p.Lastmod }}{{ $fallbackMod = .Format "2006-01-02" }}{{ else with $p.Date }}{{ $fallbackMod = .Format "2006-01-02" }}{{ end }}
+{{ with $page.Lastmod }}{{ $fallbackMod = .Format "2006-01-02" }}{{ else with $page.Date }}{{ $fallbackMod = .Format "2006-01-02" }}{{ end }}
 {{ $dateModified := "" }}
 {{ if and $reviewDate $fallbackMod }}
   {{ if gt $reviewDate $fallbackMod }}{{ $dateModified = $reviewDate }}{{ else }}{{ $dateModified = $fallbackMod }}{{ end }}
 {{ else }}
   {{ $dateModified = or $reviewDate $fallbackMod }}
 {{ end }}
-{{ with $dateModified }}{{ $article = merge $article (dict "dateModified" .) }}{{ end }} {{ if $isCourse }} {{ $course := dict "@type" "Course" "name" ($p.Title
+{{ with $dateModified }}{{ $article = merge $article (dict "dateModified" .) }}{{ end }} {{ if $isCourse }} {{ $course := dict "@type" "Course" "name" ($page.Title
 | default $siteTitle | plainify) "description" $desc "provider" (dict "@type"
-"Organization" "name" $siteTitle "sameAs" $p.Site.BaseURL) }} {{ $graph := slice
+"Organization" "name" $siteTitle "sameAs" $page.Site.BaseURL) }} {{ $graph := slice
 $article $course $breadcrumbList }}
 <script type="application/ld+json">
   {{ dict "@context" "https://schema.org" "@graph" $graph | jsonify | safeJS }}

@@ -46,6 +46,16 @@ def _build_site(destination):
     )
 
 
+def _extract_meta_content(rendered: str, attr: str, value: str) -> str | None:
+    """Return unescaped content of the matching <meta> tag, or None if absent."""
+    pattern = rf'<meta\s+{re.escape(attr)}=["\']?{re.escape(value)}["\']?\s+content=(?:"([^"]*)"|([^\s>]+))'
+    match = re.search(pattern, rendered)
+    if match is None:
+        return None
+    raw = match.group(1) if match.group(1) is not None else match.group(2)
+    return html.unescape(raw)
+
+
 def _date_modified(destination, slug):
     html = (pathlib.Path(destination) / "recommendations" / "_test_review_keys" / slug / "index.html").read_text(encoding="utf-8")
     match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', html, re.DOTALL)
@@ -281,15 +291,13 @@ class TestSeoJsonLd(unittest.TestCase):
                         rendered = (
                             pathlib.Path(tmp_dest) / "recommendations" / "_test_review_keys" / slug / "index.html"
                         ).read_text(encoding="utf-8")
-                        meta_match = re.search(r'<meta\s+name=["\']?description["\']?\s+content=(?:"([^"]*)"|([^\s>]+))', rendered)
-                        og_match = re.search(r'<meta\s+property=["\']?og:description["\']?\s+content=(?:"([^"]*)"|([^\s>]+))', rendered)
+                        meta_desc = _extract_meta_content(rendered, "name", "description")
+                        og_desc = _extract_meta_content(rendered, "property", "og:description")
                         ld_match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', rendered, re.DOTALL)
-                        self.assertIsNotNone(meta_match, f"Missing meta description in {slug}")
-                        self.assertIsNotNone(og_match, f"Missing og:description in {slug}")
+                        self.assertIsNotNone(meta_desc, f"Missing meta description in {slug}")
+                        self.assertIsNotNone(og_desc, f"Missing og:description in {slug}")
                         self.assertIsNotNone(ld_match, f"Missing JSON-LD in {slug}")
 
-                        meta_desc = html.unescape(meta_match.group(1) if meta_match.group(1) is not None else meta_match.group(2))
-                        og_desc = html.unescape(og_match.group(1) if og_match.group(1) is not None else og_match.group(2))
                         data = json.loads(ld_match.group(1))
                         articles = [item for item in data.get("@graph", []) if item.get("@type") == "Article"]
                         self.assertEqual(len(articles), 1)
@@ -336,12 +344,8 @@ class TestSeoJsonLd(unittest.TestCase):
                         rendered = (
                             pathlib.Path(tmp_dest) / "recommendations" / "_test_review_keys" / slug / "index.html"
                         ).read_text(encoding="utf-8")
-                        og_match = re.search(
-                            r'<meta\s+property=["\']?og:image["\']?\s+content=(?:"([^"]*)"|([^\s>]+))',
-                            rendered,
-                        )
-                        self.assertIsNotNone(og_match, f"Missing og:image in {slug}")
-                        og_img = og_match.group(1) if og_match.group(1) is not None else og_match.group(2)
+                        og_img = _extract_meta_content(rendered, "property", "og:image")
+                        self.assertIsNotNone(og_img, f"Missing og:image in {slug}")
                         self.assertTrue(
                             og_img.endswith(expected_suffix),
                             f"Expected og:image to end with {expected_suffix!r}, got {og_img!r}",
