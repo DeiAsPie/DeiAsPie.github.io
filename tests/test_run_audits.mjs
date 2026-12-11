@@ -402,4 +402,35 @@ describe("runAudits", () => {
     assert.notEqual(badOnly.status, 0);
     assert.match(badOnly.stderr, /Invalid --only value/);
   });
+
+  it("stops the run and names the cause when Chromium install fails", () => {
+    const work = makeTempDir("chromium-fail-");
+    const publicDir = path.join(work, "public");
+    writePage(publicDir, "index.html", "<html><body>home</body></html>");
+    const fakeBin = path.join(work, "bin");
+    fs.mkdirSync(fakeBin, { recursive: true });
+    const fakeNpx = path.join(fakeBin, "npx");
+    fs.writeFileSync(fakeNpx, "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+
+    const env = { ...process.env };
+    delete env.CHROME_PATH;
+    env.PATH = `${fakeBin}${path.delimiter}${env.PATH}`;
+    env.PLAYWRIGHT_BROWSERS_PATH = path.join(work, "browsers");
+
+    const scriptUrl = new URL("../scripts/run_audits.mjs", import.meta.url)
+      .href;
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `import { runAudits } from ${JSON.stringify(scriptUrl)}; runAudits({ publicDir: ${JSON.stringify(publicDir)}, port: 0 }).catch((err) => { console.error(err.message); process.exit(3); });`,
+      ],
+      { env, encoding: "utf8" },
+    );
+
+    assert.equal(result.status, 3, result.stdout + result.stderr);
+    assert.match(result.stderr, /Chromium install failed/);
+    assert.match(result.stderr, /exit 7/);
+  });
 });
