@@ -317,6 +317,21 @@ class TestWorkflowGate(unittest.TestCase):
                 self.assertEqual(level, "error")
                 self.assertEqual(opts.get("maxNumericValue"), threshold)
 
+    def test_review_watchdog_uses_sync_flag_without_inline_reconciliation(self):
+        """review-watchdog.yml invokes check_stale_reviews.py --sync-github-issues with no inline jq or gh reconciliation."""
+        watchdog_text = (WORKFLOWS_DIR / "review-watchdog.yml").read_text(encoding="utf-8")
+        watchdog_job = job_block(watchdog_text, "watchdog")
+        self.assertTrue(
+            has_run_line(
+                watchdog_job,
+                'python3 scripts/check_stale_reviews.py --days "$THRESHOLD_DAYS" --sync-github-issues',
+            ),
+            "watchdog job must invoke check_stale_reviews.py with --days and --sync-github-issues",
+        )
+        self.assertNotIn("jq", watchdog_text)
+        self.assertNotIn("gh issue", watchdog_text)
+        self.assertNotIn("gh label", watchdog_text)
+
 
 if __name__ == "__main__":
     unittest.main()
