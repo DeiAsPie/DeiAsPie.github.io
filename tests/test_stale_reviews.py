@@ -4,7 +4,6 @@ import io
 import json
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -134,7 +133,8 @@ class TestStaleReviews(unittest.TestCase):
         self.assertIn("contents: read", text)
         self.assertIn("cron: '0 8 * * 1'", text)
         self.assertIn("workflow_dispatch:", text)
-        self.assertIn("review-overdue", text)
+        self.assertIn("THRESHOLD_DAYS: 90", text)
+        self.assertIn("--sync-github-issues", text)
 
     def test_cli_report_file_with_json(self):
         """Verify CLI --report-file writes markdown report while --json outputs JSON to stdout."""
@@ -253,18 +253,6 @@ class TestStaleReviews(unittest.TestCase):
             json.loads(as_json.stdout)["invalid_dates"],
             [{"file": str(index_file), "key": "lastReviewed", "value": "2026-02-31"}],
         )
-
-    def test_review_watchdog_workflow_safe_null_and_single_scanner(self):
-        """Verify review-watchdog.yml queries open issues and uses single scanner execution."""
-        wf_path = ROOT / ".github" / "workflows" / "review-watchdog.yml"
-        text = wf_path.read_text(encoding="utf-8")
-        self.assertIn(".[].number", text)
-        self.assertIn("--report-file", text)
-        self.assertNotIn("subprocess.check_output", text)
-        self.assertIn("THRESHOLD_DAYS: 90", text)
-        self.assertIn('--days "$THRESHOLD_DAYS"', text)
-        self.assertIn("within the ${THRESHOLD_DAYS}-day window.", text)
-        self.assertIn("sort -n", text)
 
     def test_report_with_only_an_invalid_date_does_not_say_all_reviewed(self):
         """With no overdue page and an invalid review date, the report does not claim every page was reviewed."""
@@ -386,110 +374,206 @@ class TestStaleReviews(unittest.TestCase):
         )
 
 
-class TestWatchdogWorkflowRun(unittest.TestCase):
-    """Runs the scan step of review-watchdog.yml with a fake python3 and gh, and reads each gh call."""
+class FakeIssuePort:
+    """In-memory fake issue adapter recording lifecycle operations."""
 
-    WORKFLOW = ROOT / ".github" / "workflows" / "review-watchdog.yml"
-    INVALID = [{"file": "content/recommendations/bad/index.md", "key": "lastReviewed", "value": "2026-02-31"}]
+    def __init__(self, open_issues: list[int] | None = None):
+        self.open_issues: list[int] = list(open_issues or [])
+        self.labels: list[tuple[str, str, str]] = []
+        self.calls: list[tuple[str, ...]] = []
+        self.created: list[dict[str, str]] = []
+        self.updated: list[dict[str, object]] = []
+        self.closed: list[dict[str, object]] = []
 
+    def ensure_label(self, name: str, description: str, color: str) -> None:
+        self.calls.append(("ensure_label", name))
+        self.labels.append((name, description, color))
+
+    def list_open_issues(self, label: str) -> list[int]:
+        self.calls.append(("list_open_issues", label))
+        return list(self.open_issues)
+
+    def create_issue(self, title: str, label: str, body: str) -> None:
+        self.calls.append(("create_issue", title, label))
+        self.created.append({"title": title, "label": label, "body": body})
+
+    def update_issue(self, number: int, title: str, body: str) -> None:
+        self.calls.append(("update_issue", str(number), title))
+        self.updated.append({"number": number, "title": title, "body": body})
+
+    def close_issue(self, number: int, comment: str) -> None:
+        self.calls.append(("close_issue", str(number), comment))
+        self.closed.append({"number": number, "comment": comment})
+
+
+class TestWatchdogIssueLifecycle(unittest.TestCase):
     def setUp(self):
-        if shutil.which("jq") is None:
-            self.skipTest("jq is not installed")
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.work_dir = pathlib.Path(self.temp_dir.name)
-        self.bin_dir = self.work_dir / "bin"
-        self.bin_dir.mkdir()
-        self.gh_log = self.work_dir / "gh.log"
-        self._write_fake_tools()
-        self.script_path = self.work_dir / "watchdog.sh"
-        self.script_path.write_text(self._step_script(), encoding="utf-8")
+        self.ref_date = datetime.date(2026, 9, 4)
 
-    def tearDown(self):
-        self.temp_dir.cleanup()
+    def _scan(self, overdue_count: int = 0, invalid_count: int = 0) -> check_stale_reviews.ScanResult:
+        entries: list[check_stale_reviews.ReviewEntry] = [
+            {
+                "slug": f"stale-{i}",
+                "file": f"content/recommendations/stale-{i}/index.md",
+                "last_reviewed": None,
+                "date": "2025-01-01",
+                "effective_date": "2025-01-01",
+                "source_field": "date",
+                "days_elapsed": 200,
+                "is_overdue": True,
+            }
+            for i in range(overdue_count)
+        ]
+        invalid_dates: list[check_stale_reviews.InvalidDate] = [
+            {
+                "file": f"content/recommendations/bad-{i}/index.md",
+                "key": "lastReviewed",
+                "value": "2026-02-31",
+            }
+            for i in range(invalid_count)
+        ]
+        return check_stale_reviews.ScanResult(entries=entries, invalid_dates=invalid_dates)
 
-    def _step_script(self) -> str:
-        text = self.WORKFLOW.read_text(encoding="utf-8")
-        _, _, after_name = text.partition("      - name: Scan recommendations and update tracking issue\n")
-        _, _, body = after_name.partition("        run: |\n")
-        lines = []
-        for line in body.splitlines():
-            if line and not line.startswith(" " * 10):
-                break
-            lines.append(line[10:])
-        return "\n".join(lines) + "\n"
+    def test_creates_issue_after_ensuring_label_when_overdue_and_none_open(self):
+        """When overdue >= 1 and no open issues exist, ensure label first then create one issue."""
+        port = FakeIssuePort(open_issues=[])
+        scan = self._scan(overdue_count=1)
+        check_stale_reviews.sync_issues(scan, port, threshold_days=90, current_date=self.ref_date)
 
-    def _write_fake_tools(self):
-        python_stub = self.bin_dir / "python3"
-        python_stub.write_text(
-            "#!/bin/bash\n"
-            'cat "$FAKE_REPORT_JSON"\n'
-            'cp "$FAKE_REPORT_MD" stale_report.md\n',
-            encoding="utf-8",
+        self.assertEqual(
+            port.calls[:2],
+            [("ensure_label", "review-overdue"), ("list_open_issues", "review-overdue")],
         )
-        gh_stub = self.bin_dir / "gh"
-        gh_stub.write_text(
-            "#!/bin/bash\n"
-            'echo "$*" >> "$GH_LOG"\n'
-            'if [ "$1 $2" = "issue list" ]; then\n'
-            '  for number in $FAKE_OPEN_ISSUES; do echo "$number"; done\n'
-            "fi\n",
-            encoding="utf-8",
+        self.assertEqual(len(port.created), 1)
+        self.assertEqual(port.created[0]["title"], "Recommendation Review Overdue")
+        self.assertEqual(port.created[0]["label"], "review-overdue")
+        self.assertIn("`stale-0`", port.created[0]["body"])
+        self.assertEqual(port.updated, [])
+        self.assertEqual(port.closed, [])
+
+    def test_invalid_date_alone_creates_issue_and_does_not_close_open_issue(self):
+        """With 0 overdue pages and >= 1 invalid review date, open or update issue and close nothing."""
+        port_empty = FakeIssuePort(open_issues=[])
+        scan = self._scan(overdue_count=0, invalid_count=1)
+        check_stale_reviews.sync_issues(scan, port_empty, threshold_days=90, current_date=self.ref_date)
+        self.assertEqual(len(port_empty.created), 1)
+        self.assertIn("Invalid review dates", port_empty.created[0]["body"])
+        self.assertEqual(port_empty.closed, [])
+
+        port_open = FakeIssuePort(open_issues=[66])
+        check_stale_reviews.sync_issues(scan, port_open, threshold_days=90, current_date=self.ref_date)
+        self.assertEqual(len(port_open.updated), 1)
+        self.assertEqual(port_open.updated[0]["number"], 66)
+        self.assertEqual(port_open.created, [])
+        self.assertEqual(port_open.closed, [])
+
+    def test_updates_lowest_numbered_issue_and_closes_duplicates(self):
+        """When multiple open tracking issues exist, update the lowest-numbered and close higher ones."""
+        port = FakeIssuePort(open_issues=[78, 12, 45])
+        scan = self._scan(overdue_count=1)
+        check_stale_reviews.sync_issues(scan, port, threshold_days=90, current_date=self.ref_date)
+
+        self.assertEqual(port.created, [])
+        self.assertEqual(len(port.updated), 1)
+        self.assertEqual(port.updated[0]["number"], 12)
+        self.assertEqual(port.updated[0]["title"], "Recommendation Review Overdue")
+        self.assertEqual(
+            port.closed,
+            [
+                {"number": 45, "comment": "Closed in favor of #12."},
+                {"number": 78, "comment": "Closed in favor of #12."},
+            ],
         )
-        python_stub.chmod(0o755)
-        gh_stub.chmod(0o755)
 
-    def _run(self, report: dict, open_issues: list[int]) -> list[str]:
-        report_json = self.work_dir / "report.json"
-        report_json.write_text(json.dumps(report), encoding="utf-8")
-        report_md = self.work_dir / "report.md"
-        report_md.write_text("## Recommendation Review Watchdog Report\n", encoding="utf-8")
-        env = {
-            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "THRESHOLD_DAYS": "90",
-            "GITHUB_TOKEN": "test-token",
-            "GH_LOG": str(self.gh_log),
-            "FAKE_REPORT_JSON": str(report_json),
-            "FAKE_REPORT_MD": str(report_md),
-            "FAKE_OPEN_ISSUES": " ".join(str(number) for number in open_issues),
-        }
-        proc = subprocess.run(
-            ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(self.script_path)],
-            cwd=self.work_dir,
-            env=env,
-            capture_output=True,
-            text=True,
+    def test_closes_all_open_issues_when_total_is_zero(self):
+        """When overdue == 0 and invalid == 0, close all open tracking issues with resolution comment."""
+        port = FakeIssuePort(open_issues=[45, 12])
+        scan = self._scan(overdue_count=0, invalid_count=0)
+        check_stale_reviews.sync_issues(scan, port, threshold_days=45, current_date=self.ref_date)
+
+        self.assertEqual(port.created, [])
+        self.assertEqual(port.updated, [])
+        self.assertEqual(
+            port.closed,
+            [
+                {"number": 12, "comment": "All recommendations have been reviewed within the 45-day window."},
+                {"number": 45, "comment": "All recommendations have been reviewed within the 45-day window."},
+            ],
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        if not self.gh_log.exists():
-            return []
-        return self.gh_log.read_text(encoding="utf-8").splitlines()
 
-    def test_invalid_date_alone_opens_the_watchdog_issue(self):
-        """An invalid review date with no overdue page creates the watchdog issue and closes nothing."""
-        calls = self._run({"overdue_count": 0, "overdue": [], "invalid_dates": self.INVALID}, open_issues=[])
-        self.assertIn(
-            "issue create --title Recommendation Review Overdue --label review-overdue --body-file stale_report.md",
-            calls,
+    def test_noop_issue_actions_when_total_is_zero_and_none_open(self):
+        """When total == 0 and no open issues exist, ensure label and list issues without mutations."""
+        port = FakeIssuePort(open_issues=[])
+        scan = self._scan(overdue_count=0, invalid_count=0)
+        actions = check_stale_reviews.sync_issues(scan, port, threshold_days=90, current_date=self.ref_date)
+
+        self.assertEqual(actions, [])
+        self.assertEqual(
+            port.calls,
+            [("ensure_label", "review-overdue"), ("list_open_issues", "review-overdue")],
         )
-        self.assertFalse([call for call in calls if call.startswith("issue close")])
 
-    def test_invalid_date_updates_the_open_issue_found_by_label(self):
-        """An invalid review date updates the open review-overdue issue (#66) and does not close it."""
-        calls = self._run({"overdue_count": 0, "overdue": [], "invalid_dates": self.INVALID}, open_issues=[66])
-        self.assertIn("issue list --label review-overdue --state open", " ".join(calls))
-        self.assertIn("issue edit 66 --title Recommendation Review Overdue --body-file stale_report.md", calls)
-        self.assertFalse([call for call in calls if call.startswith("issue close") or call.startswith("issue create")])
+    def test_plan_issue_actions_pure_mapping(self):
+        """plan_issue_actions maps (scan_result, open_issues, threshold_days) to ordered actions."""
+        scan = self._scan(overdue_count=1)
+        actions = check_stale_reviews.plan_issue_actions(scan, [30, 10], 90, current_date=self.ref_date)
+        self.assertEqual(len(actions), 2)
+        self.assertIsInstance(actions[0], check_stale_reviews.UpdateIssueAction)
+        self.assertEqual(actions[0].number, 10)
+        self.assertIsInstance(actions[1], check_stale_reviews.CloseIssueAction)
+        self.assertEqual(actions[1].number, 30)
+        self.assertEqual(actions[1].comment, "Closed in favor of #10.")
 
-    def test_open_issue_closes_only_when_overdue_and_invalid_counts_are_both_zero(self):
-        """With zero overdue pages and zero invalid dates, the open issue is closed."""
-        calls = self._run({"overdue_count": 0, "overdue": [], "invalid_dates": []}, open_issues=[66])
-        self.assertTrue([call for call in calls if call.startswith("issue close 66 ")])
-        self.assertFalse([call for call in calls if call.startswith("issue edit") or call.startswith("issue create")])
-
-    def test_missing_invalid_dates_key_counts_as_zero(self):
-        """A report without the invalid_dates key reads as zero invalid dates, as before."""
-        calls = self._run({"overdue_count": 0, "overdue": []}, open_issues=[66])
-        self.assertTrue([call for call in calls if call.startswith("issue close 66 ")])
+    def test_cli_sync_github_issues_invokes_gh_adapter(self):
+        """CLI --sync-github-issues reconciles issues through the gh CLI adapter."""
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = pathlib.Path(tmp)
+            rec_dir = work_dir / "content"
+            (rec_dir / "old-tool").mkdir(parents=True)
+            (rec_dir / "old-tool" / "index.md").write_text(
+                "---\ntitle: Old Tool\ndate: 2025-01-01\n---\nBody\n",
+                encoding="utf-8",
+            )
+            bin_dir = work_dir / "bin"
+            bin_dir.mkdir()
+            gh_log = work_dir / "gh.log"
+            gh_stub = bin_dir / "gh"
+            gh_stub.write_text(
+                "#!/bin/bash\n"
+                'printf "%s\\n" "$*" >> "$GH_LOG"\n'
+                'if [ "$1 $2" = "issue list" ]; then\n'
+                '  echo \'[{"number": 42}, {"number": 10}]\'\n'
+                "fi\n",
+                encoding="utf-8",
+            )
+            gh_stub.chmod(0o755)
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "GH_LOG": str(gh_log),
+            }
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "check_stale_reviews.py"),
+                    "--content-dir",
+                    str(rec_dir),
+                    "--reference-date",
+                    self.ref_date.isoformat(),
+                    "--days",
+                    "90",
+                    "--sync-github-issues",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            calls = gh_log.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(calls[0].startswith("label create review-overdue "))
+            self.assertTrue(calls[1].startswith("issue list --label review-overdue --state open --json number"))
+            self.assertIn("issue edit 10 --title Recommendation Review Overdue --body-file -", calls[2])
+            self.assertIn("issue close 42 --comment Closed in favor of #10.", calls[3])
 
 
 if __name__ == "__main__":
