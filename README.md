@@ -210,8 +210,8 @@ Extending: add additional types (e.g. `SoftwareApplication`) by updating the par
 OG image selection order:
 
 1. Front matter `image` (absolute or relative)
-2. First page bundle image resource
-3. Fallback: `/favicon.svg`
+2. `logo.*` in page bundle first, then first page bundle image resource
+3. Fallback: `/images/og-default.png`
 
 ### Future SEO ideas
 
