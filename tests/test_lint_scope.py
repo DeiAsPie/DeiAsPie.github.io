@@ -80,10 +80,10 @@ class LintScopeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_fails_on_format_error(self):
-        (self.copy / "tracked-state.json").write_text(MISFORMATTED_JSON)
+        (self.copy / "bad-format.json").write_text(MISFORMATTED_JSON)
         result = self.lint()
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("tracked-state.json", result.stdout + result.stderr)
+        self.assertIn("bad-format.json", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
