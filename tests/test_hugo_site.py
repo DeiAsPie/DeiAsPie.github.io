@@ -50,6 +50,35 @@ class TestBuiltSiteOutput(unittest.TestCase):
         pattern = r'<meta\b[^>]*name=["\']?referrer["\']?[^>]*content=["\']?strict-origin-when-cross-origin["\']?'
         self.assertRegex(html, pattern, "Missing referrer meta tag in built index.html")
 
+    def test_built_pages_include_fingerprinted_stylesheet_and_deferred_ui_script(self):
+        """Built HTML pages include fingerprinted SRI stylesheet and deferred UI script, without shallow partials."""
+        partials_dir = hugo_site.ROOT / "layouts" / "partials"
+        self.assertFalse((partials_dir / "style.html").exists(), "Shallow style.html partial must be deleted")
+        self.assertFalse((partials_dir / "script.html").exists(), "Shallow script.html partial must be deleted")
+
+        destination = self._build_site_copy()
+        html = (destination / "index.html").read_text(encoding="utf-8")
+
+        head_match = re.search(r"<head\b[^>]*>(.*?)</head>", html, re.DOTALL)
+        self.assertIsNotNone(head_match, "Expected <head> element in built index.html")
+        head_html = head_match.group(1)
+        style_pattern = (
+            r'<link\b[^>]*rel=["\']?stylesheet["\']?'
+            r'[^>]*href=["\']?/gen/tailwind(?:\.min)?\.[a-f0-9]+\.css["\']?'
+            r'[^>]*integrity=["\']?sha256-[^"\'\s>]+["\']?'
+        )
+        self.assertRegex(head_html, style_pattern, "Missing fingerprinted SRI stylesheet <link> in <head>")
+
+        body_match = re.search(r"<body\b[^>]*>(.*?)</body>", html, re.DOTALL)
+        self.assertIsNotNone(body_match, "Expected <body> element in built index.html")
+        body_html = body_match.group(1)
+        script_pattern = (
+            r'<script\b[^>]*\bdefer\b'
+            r'[^>]*\bsrc=["\']?/js/init-ui(?:\.min)?\.[a-f0-9]+\.js["\']?'
+            r'[^>]*\bintegrity=["\']?sha256-[^"\'\s>]+["\']?'
+        )
+        self.assertRegex(body_html, script_pattern, "Missing deferred fingerprinted SRI init-ui.js <script> in <body>")
+
     def test_responsive_picture_includes_avif_before_webp(self):
         """Built raster <picture> elements emit an image/avif <source> before image/webp and <img>."""
 
