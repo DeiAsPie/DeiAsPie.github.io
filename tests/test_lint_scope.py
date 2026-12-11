@@ -1,4 +1,4 @@
-"""The JavaScript lint (npm run lint) checks tracked files only.
+"""The JavaScript lint (npm run lint) scans directory contents directly and skips gitignored caches.
 
 Each case builds a copy of the tracked files in a new git repository, as a
 clean clone would hold them, then adds the local state under test.
@@ -72,14 +72,15 @@ class LintScopeTest(unittest.TestCase):
         result = self.lint()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_passes_with_untracked_local_json(self):
-        (self.copy / "local-state.json").write_text(MISFORMATTED_JSON)
+    def test_ignores_gitignored_resources_cache(self):
+        cache_dir = self.copy / "resources" / "_gen"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        (cache_dir / "cached.json").write_text(MISFORMATTED_JSON)
         result = self.lint()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_fails_on_tracked_format_error(self):
+    def test_fails_on_format_error(self):
         (self.copy / "tracked-state.json").write_text(MISFORMATTED_JSON)
-        run_git(self.copy, "add", "tracked-state.json")
         result = self.lint()
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("tracked-state.json", result.stdout + result.stderr)
