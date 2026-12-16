@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.8.2](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.8.1...DeiAsPie.github.io-v3.8.2) (2026-12-16)
+
+
+### Documentation
+
+* relicense under AGPL-3.0 ([91f47b6](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/91f47b6fe1c5f3b0bed897972c2b9063bdf678f3))
+* relicense under AGPL-3.0 ([622e0ba](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/622e0bae7f2b7c7d50ee840ff888194a6f6d0f05))
+
 ## [3.8.1](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.8.0...DeiAsPie.github.io-v3.8.1) (2026-12-11)
 
 
