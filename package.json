@@ -9,7 +9,7 @@
     "gray-matter": "^4.0.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.3.0",
-    "markdownlint-cli2": "^0.23.2",
+    "markdownlint-cli2": "^0.24.2",
     "tailwindcss": "^4.3.3"
   },
   "lint-staged": {
