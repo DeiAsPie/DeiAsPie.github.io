@@ -113,13 +113,6 @@ PROBE_PAGE = "---\ntitle: Probe Page\ndate: 2025-01-01\ndescription: Probe fixtu
 IMPOSSIBLE_DATE_PAGE = (
     "---\ntitle: Bad Date\ndate: 2025-01-01\nlastReviewed: 2026-02-31\ndescription: Probe fixture\n---\nBody\n"
 )
-# Minimal valid 1x1 transparent PNG
-TINY_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
-    b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-)
-
 
 class TestIsolatedSite(unittest.TestCase):
     def test_one_call_builds_staged_page_in_isolated_copy(self):
@@ -133,12 +126,12 @@ class TestIsolatedSite(unittest.TestCase):
 
 
     def test_bundle_files_of_staged_page_reach_output(self):
-        page = hugo_site.Page(PROBE_PAGE, files={"logo.png": TINY_PNG})
+        page = hugo_site.Page(PROBE_PAGE, files={"logo.png": hugo_site.TINY_PNG})
         with hugo_site.IsolatedSite(pages={"recommendations/_probe": page}) as site:
             result = site.build()
             self.assertEqual(result.returncode, 0, result.stderr)
             published = result.destination / "recommendations" / "_probe" / "logo.png"
-            self.assertEqual(published.read_bytes(), TINY_PNG)
+            self.assertEqual(published.read_bytes(), hugo_site.TINY_PNG)
 
 
     def test_real_content_is_included_only_on_request(self):
@@ -153,10 +146,18 @@ class TestIsolatedSite(unittest.TestCase):
             self.assertIn("Bitwarden", rendered.read_text(encoding="utf-8"))
 
     def test_missing_real_content_is_an_error_and_leaves_no_folder(self):
-        before = set(pathlib.Path(tempfile.gettempdir()).iterdir())
-        with self.assertRaises(FileNotFoundError):
-            hugo_site.IsolatedSite(content=("recommendations/_no_such_page",))
-        self.assertEqual(set(pathlib.Path(tempfile.gettempdir()).iterdir()), before)
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def recording_mkdtemp() -> str:
+            made.append(real_mkdtemp())
+            return made[-1]
+
+        with mock.patch.object(hugo_site.tempfile, "mkdtemp", recording_mkdtemp):
+            with self.assertRaises(FileNotFoundError):
+                hugo_site.IsolatedSite(content=("recommendations/_no_such_page",))
+        self.assertEqual(len(made), 1)
+        self.assertFalse(pathlib.Path(made[0]).exists())
 
 
     def test_temporary_folders_are_removed_after_success_failure_and_build_error(self):
@@ -215,6 +216,15 @@ class TestIsolatedSite(unittest.TestCase):
             self.assertTrue((site.path / "scripts" / "run_fast_checks.js").is_file())
             self.assertTrue((site.path / "package.json").is_file())
             self.assertEqual((site.path / "node_modules").exists(), (hugo_site.ROOT / "node_modules").exists())
+
+
+    def test_staged_page_replaces_the_old_bundle_files(self):
+        with_logo = hugo_site.Page(PROBE_PAGE, files={"logo.png": hugo_site.TINY_PNG})
+        with hugo_site.IsolatedSite(pages={"recommendations/_probe": with_logo}) as site:
+            site.stage({"recommendations/_probe": PROBE_PAGE})
+            result = site.build()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((result.destination / "recommendations" / "_probe" / "logo.png").exists())
 
 
 if __name__ == "__main__":

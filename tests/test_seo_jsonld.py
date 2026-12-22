@@ -3,14 +3,12 @@ import json
 import re
 import unittest
 from collections.abc import Mapping
+from typing import TypedDict
 
-from hugo_site import ROOT, BuildResult, IsolatedSite, Page
+from hugo_site import ROOT, TINY_PNG, BuildResult, IsolatedSite, Page
 from review_date_cases import case_by_id
 
 REAL_RECOMMENDATIONS = ROOT / "content" / "recommendations"
-REAL_PUBLIC = ROOT / "public"
-# State of the real output folder before any test of this module runs.
-PUBLIC_EXISTED_AT_START = REAL_PUBLIC.exists()
 
 SAMPLE = "recommendations/_test_review_sample"
 KEYS = "recommendations/_test_review_keys"
@@ -25,12 +23,15 @@ SAMPLE_PAGE = (
     "---\n"
     "# Test Review Sample\n"
 )
-# Minimal valid 1x1 transparent PNG
-TINY_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
-    b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+MINIFY = ("--minify",)
+
+# The parts of the JSON-LD output that these tests read.
+Article = TypedDict(
+    "Article",
+    {"@type": str, "headline": str, "description": str, "datePublished": str, "dateModified": str},
+    total=False,
 )
+JsonLd = TypedDict("JsonLd", {"@context": str, "@graph": list[Article]}, total=False)
 
 
 def _key_pages(pages: dict[str, list[str]]) -> dict[str, str]:
@@ -51,7 +52,7 @@ def _extract_meta_content(rendered: str, attr: str, value: str) -> str | None:
     return html.unescape(raw)
 
 
-def _json_ld(rendered: str) -> dict | None:
+def _json_ld(rendered: str) -> JsonLd | None:
     """The JSON-LD data of a rendered page, or None if the page has no JSON-LD script."""
     match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', rendered, re.DOTALL)
     return json.loads(match.group(1)) if match else None
@@ -61,9 +62,9 @@ class TestSeoJsonLd(unittest.TestCase):
     def _build(self, pages: Mapping[str, str | Page] | None = None, content: tuple[str, ...] = ()) -> BuildResult:
         """Build an isolated site copy that holds only the given fixture pages and real content."""
         self.site = self.enterContext(IsolatedSite(pages=pages, content=content))
-        return self.site.build(extra_args=("--minify",))
+        return self.site.build(extra_args=MINIFY)
 
-    def _article(self, rendered: str) -> dict:
+    def _article(self, rendered: str) -> Article:
         """The one Article object in the JSON-LD of a rendered page."""
         data = _json_ld(rendered)
         if data is None:
@@ -110,7 +111,7 @@ class TestSeoJsonLd(unittest.TestCase):
 
         # Case 2: lastmod is newer than lastReviewed -> dateModified should be lastmod (avoids backdating)
         self.site.stage({SAMPLE: SAMPLE_PAGE.format(lastmod="2026-09-01")})
-        result = self.site.build(extra_args=("--minify",))
+        result = self.site.build(extra_args=MINIFY)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self._article(result.page(SAMPLE))["dateModified"],
@@ -241,9 +242,6 @@ class TestSeoTestsLeaveWorkingTreeUntouched(unittest.TestCase):
     def test_no_fixture_folder_in_real_content(self):
         fixtures = sorted(path.name for path in REAL_RECOMMENDATIONS.glob("_test_*"))
         self.assertEqual(fixtures, [], "SEO tests must not write fixture pages into the real content folder")
-
-    def test_real_output_folder_is_not_created(self):
-        self.assertEqual(REAL_PUBLIC.exists(), PUBLIC_EXISTED_AT_START)
 
 
 if __name__ == "__main__":

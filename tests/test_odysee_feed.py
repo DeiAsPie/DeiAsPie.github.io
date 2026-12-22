@@ -40,18 +40,18 @@ class TestFeedSourceSetting(FeedSiteTestCase):
     handler = _FixtureFeed
 
     def _build(self, feed_base=None, env_extra=None):
-        return self.build_in_new_work_dir(feed_test_config(feed_base=feed_base), env_extra)
+        return self.site.build(feed_test_config(feed_base=feed_base), env_extra)
 
     def test_build_setting_sets_feed_address(self):
-        result, destination = self._build(env_extra={FEED_SETTING: self.feed_base})
+        result = self._build(env_extra={FEED_SETTING: self.feed_base})
         self.assertEqual(result.returncode, 0, result.stderr)
-        html = (destination / "index.html").read_text(encoding="utf-8")
+        html = result.page("")
         self.assertIn(FIXTURE_TITLE, html)
 
     def test_unset_setting_uses_live_address(self):
         # The allow-list blocks the live address, so the build fails before any
         # network call. The error names the live address, which proves the default.
-        result, _ = self._build()
+        result = self._build()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Odysee fetch error for channel {HANDLE}", result.stderr)
         self.assertIn(LIVE_FEED_BASE % HANDLE, result.stderr)
@@ -64,14 +64,14 @@ class TestFeedSourceSetting(FeedSiteTestCase):
         kept = [line for line in lines if not line.lstrip().startswith("feedBase")]
         self.assertEqual(len(lines) - len(kept), 1, "hugo.toml must hold exactly one feedBase line")
         config.write_text("".join(kept), encoding="utf-8")
-        result, _ = self.build_in_new_work_dir(feed_test_config(), site=site)
+        result = site.build(feed_test_config())
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("params.odysee.feedBase", result.stderr)
 
     def test_second_config_file_sets_feed_address(self):
-        result, destination = self._build(feed_base=self.feed_base)
+        result = self._build(feed_base=self.feed_base)
         self.assertEqual(result.returncode, 0, result.stderr)
-        html = (destination / "index.html").read_text(encoding="utf-8")
+        html = result.page("")
         self.assertIn(FIXTURE_TITLE, html)
 
 

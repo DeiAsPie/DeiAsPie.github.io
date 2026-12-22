@@ -86,19 +86,16 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         self.server.reply = (status, content_type, body.encode("utf-8"))
 
     def _build(self, timeout=None, feed_base=None):
-        return self.build_in_new_work_dir(
+        return self.site.build(
             feed_test_config(timeout=timeout),
             {FEED_SETTING: feed_base or self.feed_base},
         )
 
-    def _homepage(self, destination):
-        return (destination / "index.html").read_text(encoding="utf-8")
-
     def _build_ok(self, body, **kwargs):
         self._serve(body)
-        result, destination = self._build(**kwargs)
+        result = self._build(**kwargs)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return self._homepage(destination), result.stderr
+        return result.page(""), result.stderr
 
     def test_one_item_shows_title_link_date_and_thumbnail(self):
         html, _ = self._build_ok(_rss(_item(
@@ -162,7 +159,7 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
 
     def test_bad_item_date_fails_build_and_names_channel(self):
         self._serve(_rss(_item("Bad date fixture", pub_date="not a date", link="https://odysee.com/@DeiAsPie:1/bad")))
-        result, _ = self._build()
+        result = self._build()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Odysee pubDate parse error for channel {HANDLE}", result.stderr)
 
@@ -171,7 +168,7 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.bind(("127.0.0.1", 0))
             closed_port = probe.getsockname()[1]
-        result, _ = self._build(feed_base=f"http://127.0.0.1:{closed_port}/rss/%s")
+        result = self._build(feed_base=f"http://127.0.0.1:{closed_port}/rss/%s")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Odysee fetch error for channel {HANDLE}", result.stderr)
 
@@ -183,17 +180,17 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         for status, (code, content_type, body) in replies.items():
             with self.subTest(status=status):
                 self.server.reply = (code, content_type, body.encode("utf-8"))
-                result, destination = self._build(timeout="5s")
+                result = self._build(timeout="5s")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"Odysee feed for channel {HANDLE}", result.stderr)
                 self.assertIn("skipping", result.stderr)
                 self.assertIn("configured to 5s", result.stderr)
-                self.assertNotIn("Latest on Odysee", self._homepage(destination))
+                self.assertNotIn("Latest on Odysee", result.page(""))
 
     def test_bad_xml_fails_build_and_names_channel(self):
         truncated = _rss(_item("Truncated fixture", pub_date=_pub_date(1), link="https://odysee.com/@DeiAsPie:1/t"))
         self._serve(truncated[: len(truncated) // 2])
-        result, _ = self._build()
+        result = self._build()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Odysee XML unmarshal error for channel {HANDLE}", result.stderr)
 
@@ -206,13 +203,13 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
         for name, (content_type, body, media) in cases.items():
             with self.subTest(form=name):
                 self._serve(body, content_type=content_type)
-                result, destination = self._build()
+                result = self._build()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(
                     f"Odysee feed for channel {HANDLE} returned {media} instead of XML, skipping",
                     result.stderr,
                 )
-                self.assertNotIn("Latest on Odysee", self._homepage(destination))
+                self.assertNotIn("Latest on Odysee", result.page(""))
 
     def test_item_missing_title_link_or_date_is_dropped_silently(self):
         missing = {

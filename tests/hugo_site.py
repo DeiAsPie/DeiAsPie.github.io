@@ -11,6 +11,8 @@ import threading
 import tomllib
 import unittest
 from collections.abc import Mapping, Sequence
+from types import TracebackType
+from typing import Self
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
@@ -71,33 +73,12 @@ def _fill_site(site: pathlib.Path) -> None:
     shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
 
 
-def _run_hugo(
-    site: pathlib.Path,
-    work: pathlib.Path,
-    config_text: str,
-    env_extra: Mapping[str, str] | None,
-    extra_args: Sequence[str],
-    cache_dir: pathlib.Path | None,
-) -> tuple[subprocess.CompletedProcess[str], pathlib.Path]:
-    """Build site into work/public with a test config. Returns (CompletedProcess, destination)."""
-    config = work / "feed-test.toml"
-    config.write_text(config_text, encoding="utf-8")
-    env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
-    env["HUGO_CACHEDIR"] = str(cache_dir or work / "cache")
-    env.update(env_extra or {})
-    destination = work / "public"
-    result = subprocess.run(
-        [
-            "hugo", "-s", str(site), "-d", str(destination),
-            "--config", f"{site / 'hugo.toml'},{config}",
-            *extra_args,
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result, destination
+# Minimal valid 1x1 transparent PNG, for fixture pages that need an image.
+TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
+    b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -162,21 +143,28 @@ class IsolatedSite:
             self.close()
             raise
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc_info):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self.close()
 
-    def close(self):
+    def close(self) -> None:
+        """Remove the site copy and every build output."""
         shutil.rmtree(self.root, ignore_errors=True)
 
     def stage(self, pages: Mapping[str, str | Page]) -> None:
-        """Write each fixture page into the site copy. A page at the same site path is replaced."""
+        """Write each fixture page into the site copy. A page at the same site path is replaced with its bundle files."""
         for site_path, entry in pages.items():
             page = Page(entry) if isinstance(entry, str) else entry
             page_dir = self.path / "content" / site_path.strip("/")
-            page_dir.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(page_dir, ignore_errors=True)
+            page_dir.mkdir(parents=True)
             (page_dir / "index.md").write_text(page.text, encoding="utf-8")
             for name, source in page.files.items():
                 target = page_dir / name
@@ -199,8 +187,24 @@ class IsolatedSite:
         self._builds += 1
         work = self.root / f"work-{self._builds}"
         work.mkdir()
-        cache_dir = self.root / "shared-cache" if shared_cache else None
-        result, destination = _run_hugo(self.path, work, config_text, env_extra, extra_args, cache_dir)
+        test_config = work / "test-config.toml"
+        test_config.write_text(config_text, encoding="utf-8")
+        # The feed address setting of the caller's shell must not reach a test build.
+        env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
+        env["HUGO_CACHEDIR"] = str(self.root / "shared-cache" if shared_cache else work / "cache")
+        env.update(env_extra or {})
+        destination = work / "public"
+        result = subprocess.run(
+            [
+                "hugo", "-s", str(self.path), "-d", str(destination),
+                "--config", f"{self.path / 'hugo.toml'},{test_config}",
+                *extra_args,
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         return BuildResult(result.returncode, result.stdout, result.stderr, destination)
 
 
@@ -218,8 +222,3 @@ class FeedSiteTestCase(unittest.TestCase):
         cls.addClassCleanup(stop_server, cls.server)
         cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
         cls.site = cls.enterClassContext(IsolatedSite())
-
-    def build_in_new_work_dir(self, config_text, env_extra=None, site=None):
-        """Build the site copy (or site, when given) with a new output folder and a new cache. Returns (BuildResult, destination)."""
-        result = (self.site if site is None else site).build(config_text, env_extra)
-        return result, result.destination
