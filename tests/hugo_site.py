@@ -1,4 +1,4 @@
-"""Shared setup for the Hugo site tests: a copy of the site, a local feed server, and one Hugo build."""
+"""Shared setup for the Hugo site tests: IsolatedSite builds an isolated copy of the site; the feed helpers serve a local feed."""
 
 import dataclasses
 import http.server
@@ -50,8 +50,8 @@ def stop_server(server):
 
 # The only parts of the repo that a Hugo build reads. Local tool state
 # (.claude, .mcp.json) is not in this list, so it never reaches a test site.
-# NOTE: add a new Hugo input folder (for example data or i18n) to SITE_PARTS.
-SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
+# NOTE: add a new Hugo input folder (for example data or i18n) to _SITE_PARTS.
+_SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
 
 
 def _copy_entry(source, dest):
@@ -62,51 +62,23 @@ def _copy_entry(source, dest):
         shutil.copy(source, dest)
 
 
-def _fill_site(site, content_dirs=()):
-    """Fill site with the site parts of ROOT, one empty content page, and any requested content dirs."""
+def _fill_site(site: pathlib.Path) -> None:
+    """Fill site with the site parts of ROOT and the homepage content page."""
     site.mkdir(parents=True, exist_ok=True)
-    for name in SITE_PARTS:
+    for name in _SITE_PARTS:
         _copy_entry(ROOT / name, site / name)
     (site / "content").mkdir()
     shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
-    for name in content_dirs:
-        _copy_entry(ROOT / "content" / name, site / "content" / name)
 
 
-def copy_site(content_dirs=()):
-    """A copy of the site parts of ROOT with one empty content page and any requested content dirs."""
-    site = pathlib.Path(tempfile.mkdtemp())
-    try:
-        _fill_site(site, content_dirs)
-    except BaseException:
-        shutil.rmtree(site, ignore_errors=True)
-        raise
-    return site
-
-
-def stage_article(site, relative_dir, content):
-    """Write an index.md fixture under site/content/<relative_dir>/index.md."""
-    article_dir = site / "content" / relative_dir
-    article_dir.mkdir(parents=True, exist_ok=True)
-    (article_dir / "index.md").write_text(content, encoding="utf-8")
-
-
-def copy_fast_checks_site():
-    """Copy the site plus package.json, scripts, and a node_modules link for fast-checks runs."""
-    site = copy_site()
-    try:
-        shutil.copy(ROOT / "package.json", site / "package.json")
-        shutil.copytree(ROOT / "scripts", site / "scripts")
-        node_modules = ROOT / "node_modules"
-        if node_modules.exists():
-            (site / "node_modules").symlink_to(node_modules)
-    except BaseException:
-        shutil.rmtree(site, ignore_errors=True)
-        raise
-    return site
-
-
-def build_site(site, work, config_text="", env_extra=None, extra_args=(), cache_dir=None):
+def _run_hugo(
+    site: pathlib.Path,
+    work: pathlib.Path,
+    config_text: str,
+    env_extra: Mapping[str, str] | None,
+    extra_args: Sequence[str],
+    cache_dir: pathlib.Path | None,
+) -> tuple[subprocess.CompletedProcess[str], pathlib.Path]:
     """Build site into work/public with a test config. Returns (CompletedProcess, destination)."""
     config = work / "feed-test.toml"
     config.write_text(config_text, encoding="utf-8")
@@ -203,10 +175,11 @@ class IsolatedSite:
         """Write each fixture page into the site copy. A page at the same site path is replaced."""
         for site_path, entry in pages.items():
             page = Page(entry) if isinstance(entry, str) else entry
-            relative_dir = site_path.strip("/")
-            stage_article(self.path, relative_dir, page.text)
+            page_dir = self.path / "content" / site_path.strip("/")
+            page_dir.mkdir(parents=True, exist_ok=True)
+            (page_dir / "index.md").write_text(page.text, encoding="utf-8")
             for name, source in page.files.items():
-                target = self.path / "content" / relative_dir / name
+                target = page_dir / name
                 if isinstance(source, bytes):
                     target.write_bytes(source)
                 else:
@@ -227,7 +200,7 @@ class IsolatedSite:
         work = self.root / f"work-{self._builds}"
         work.mkdir()
         cache_dir = self.root / "shared-cache" if shared_cache else None
-        result, destination = build_site(self.path, work, config_text, env_extra, extra_args, cache_dir)
+        result, destination = _run_hugo(self.path, work, config_text, env_extra, extra_args, cache_dir)
         return BuildResult(result.returncode, result.stdout, result.stderr, destination)
 
 

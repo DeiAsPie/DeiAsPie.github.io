@@ -8,7 +8,7 @@ from unittest import mock
 import hugo_site
 
 
-class TestCopySiteSkipsLocalToolState(unittest.TestCase):
+class TestSiteCopyContents(unittest.TestCase):
     def test_local_tool_state_never_reaches_the_copy(self):
         root = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
@@ -21,38 +21,35 @@ class TestCopySiteSkipsLocalToolState(unittest.TestCase):
         (root / ".claude" / "settings.local.json").write_text("{}", encoding="utf-8")
         (root / ".mcp.json").write_text("{}", encoding="utf-8")
         with mock.patch.object(hugo_site, "ROOT", root):
-            site = hugo_site.copy_site()
-        self.addCleanup(shutil.rmtree, site, True)
-        self.assertTrue((site / "hugo.toml").is_file())
-        self.assertTrue((site / "layouts" / "index.html").is_file())
-        self.assertTrue((site / "content" / "_index.md").is_file())
-        self.assertFalse((site / ".claude").exists())
-        self.assertFalse((site / ".mcp.json").exists())
+            site = self.enterContext(hugo_site.IsolatedSite())
+        self.assertTrue((site.path / "hugo.toml").is_file())
+        self.assertTrue((site.path / "layouts" / "index.html").is_file())
+        self.assertTrue((site.path / "content" / "_index.md").is_file())
+        self.assertFalse((site.path / ".claude").exists())
+        self.assertFalse((site.path / ".mcp.json").exists())
 
-    def test_copy_site_copies_requested_content_dirs(self):
-        site = hugo_site.copy_site(content_dirs=("tags",))
-        self.addCleanup(shutil.rmtree, site, True)
-        self.assertTrue((site / "content" / "tags" / "_content.gotmpl").is_file())
-        self.assertFalse((site / "content" / "recommendations").exists())
+    def test_public_names_are_the_one_interface_and_feed_helpers(self):
+        public = {
+            name
+            for name, value in vars(hugo_site).items()
+            if not name.startswith("_") and getattr(value, "__module__", None) == hugo_site.__name__
+        }
+        self.assertEqual(
+            public,
+            {"IsolatedSite", "Page", "BuildResult", "FeedSiteTestCase", "feed_test_config", "start_server", "stop_server"},
+        )
 
 
 class TestBuiltSiteOutput(unittest.TestCase):
-    def _build_site_copy(self, prepare=None):
-        """Copy the site, optionally customize it, build with Hugo, and return the output path."""
-        site = hugo_site.copy_site()
-        self.addCleanup(shutil.rmtree, site, True)
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        if prepare is not None:
-            prepare(site)
-        result, destination = hugo_site.build_site(site, work, "")
+    def _build_site_copy(self, pages=None):
+        """Build an isolated site copy with the given fixture pages and return the build result."""
+        result = self.enterContext(hugo_site.IsolatedSite(pages=pages)).build()
         self.assertEqual(result.returncode, 0, f"hugo failed: {result.stderr}")
-        return destination
+        return result
 
     def test_built_pages_include_referrer_meta_tag(self):
         """Built HTML pages include the static strict-origin-when-cross-origin referrer policy."""
-        destination = self._build_site_copy()
-        html = (destination / "index.html").read_text(encoding="utf-8")
+        html = self._build_site_copy().page("")
         pattern = r'<meta\b[^>]*name=["\']?referrer["\']?[^>]*content=["\']?strict-origin-when-cross-origin["\']?'
         self.assertRegex(html, pattern, "Missing referrer meta tag in built index.html")
 
@@ -62,8 +59,7 @@ class TestBuiltSiteOutput(unittest.TestCase):
         self.assertFalse((partials_dir / "style.html").exists(), "Shallow style.html partial must be deleted")
         self.assertFalse((partials_dir / "script.html").exists(), "Shallow script.html partial must be deleted")
 
-        destination = self._build_site_copy()
-        html = (destination / "index.html").read_text(encoding="utf-8")
+        html = self._build_site_copy().page("")
 
         head_match = re.search(r"<head\b[^>]*>(.*?)</head>", html, re.DOTALL)
         self.assertIsNotNone(head_match, "Expected <head> element in built index.html")
@@ -88,25 +84,16 @@ class TestBuiltSiteOutput(unittest.TestCase):
     def test_responsive_picture_includes_avif_before_webp(self):
         """Built raster <picture> elements emit an image/avif <source> before image/webp and <img>."""
 
-        def add_sample_bundle(site):
-            bundle = site / "content" / "sample-item"
-            bundle.mkdir(parents=True, exist_ok=True)
-            (bundle / "index.md").write_text(
-                '---\ntitle: "Sample Item"\nimage: "cover.png"\n---\n',
-                encoding="utf-8",
-            )
-            src_img = (
-                hugo_site.ROOT
-                / "content"
-                / "recommendations"
-                / "courses"
-                / "advanced-algorithms"
-                / "advancedAlgo.png"
-            )
-            shutil.copy(src_img, bundle / "cover.png")
-
-        destination = self._build_site_copy(prepare=add_sample_bundle)
-        html = (destination / "sample-item" / "index.html").read_text(encoding="utf-8")
+        src_img = (
+            hugo_site.ROOT
+            / "content"
+            / "recommendations"
+            / "courses"
+            / "advanced-algorithms"
+            / "advancedAlgo.png"
+        )
+        page = hugo_site.Page('---\ntitle: "Sample Item"\nimage: "cover.png"\n---\n', files={"cover.png": src_img})
+        html = self._build_site_copy({"sample-item": page}).page("sample-item")
         picture_match = re.search(r"<picture>.*?</picture>", html, re.DOTALL)
         self.assertIsNotNone(picture_match, "Expected <picture> element in rendered HTML")
         picture = picture_match.group(0)

@@ -57,7 +57,7 @@ class TestFeedSourceSetting(FeedSiteTestCase):
         self.assertIn(LIVE_FEED_BASE % HANDLE, result.stderr)
 
     def test_missing_site_setting_fails_build_and_names_setting(self):
-        # Drop the site setting from a copy of the site. The environment setting is unset by build_site.
+        # Drop the site setting from a copy of the site. Every isolated build unsets the environment setting.
         site = self.enterContext(IsolatedSite())
         config = site.path / "hugo.toml"
         lines = config.read_text(encoding="utf-8").splitlines(keepends=True)
