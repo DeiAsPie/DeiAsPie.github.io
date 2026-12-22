@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.8.2](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.8.1...DeiAsPie.github.io-v3.8.2) (2026-12-22)
+
+
+### Documentation
+
+* relicense under AGPL-3.0 ([91f47b6](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/91f47b6fe1c5f3b0bed897972c2b9063bdf678f3))
+* relicense under AGPL-3.0 ([622e0ba](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/622e0bae7f2b7c7d50ee840ff888194a6f6d0f05))
+
+
+### Miscellaneous Chores
+
+* **deps:** bump github/codeql-action/analyze from 4.39.6 to 4.39.7 ([143183b](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/143183b8a5c0bbfbf2fc8a233404518dd0883ef1))
+* **deps:** bump github/codeql-action/analyze from 4.39.6 to 4.39.7 ([d0c8a93](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/d0c8a93c6288b5382e5b76e1bd5a5b8e01951bc6))
+* **deps:** bump github/codeql-action/autobuild from 4.39.6 to 4.39.7 ([7b70114](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/7b701143345bcf1afed89a608f7a03e187ef1b72))
+* **deps:** bump github/codeql-action/autobuild from 4.39.6 to 4.39.7 ([944ff0d](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/944ff0d68da4af6a3966a5db466544275c134797))
+* **deps:** bump github/codeql-action/init from 4.39.6 to 4.39.7 ([a124b79](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/a124b7930c6d69c2f44d093ff45db1f0ef6245bd))
+* **deps:** bump github/codeql-action/init from 4.39.6 to 4.39.7 ([556f9ba](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/556f9baf370fa0246ea8016f11787bbfb7dcef9d))
+* **deps:** fix Dependabot alerts in dev tooling ([49470b5](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/49470b5dc7630817b81a06108b5c7e080c1f2245))
+* **deps:** fix Dependabot alerts in dev tooling ([5b8839a](https://github.com/DeiAsPie/DeiAsPie.github.io/commit/5b8839adeda86628aa7ff5065d317a975bf5e536))
+
 ## [3.8.1](https://github.com/DeiAsPie/DeiAsPie.github.io/compare/DeiAsPie.github.io-v3.8.0...DeiAsPie.github.io-v3.8.1) (2026-12-11)
 
 
