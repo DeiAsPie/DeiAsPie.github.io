@@ -106,12 +106,12 @@ def copy_fast_checks_site():
     return site
 
 
-def build_site(site, work, config_text="", env_extra=None, extra_args=()):
+def build_site(site, work, config_text="", env_extra=None, extra_args=(), cache_dir=None):
     """Build site into work/public with a test config. Returns (CompletedProcess, destination)."""
     config = work / "feed-test.toml"
     config.write_text(config_text, encoding="utf-8")
     env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
-    env["HUGO_CACHEDIR"] = str(work / "cache")
+    env["HUGO_CACHEDIR"] = str(cache_dir or work / "cache")
     env.update(env_extra or {})
     destination = work / "public"
     result = subprocess.run(
@@ -158,10 +158,16 @@ class IsolatedSite:
 
     pages maps a site path (for example "recommendations/sample") to the text of its index.md, or to a Page.
     content names real content to include, relative to the content folder (for example "tags").
+    tooling adds the package manifest, the scripts and a node_modules link, for runs of the fast checks runner.
     Use as a context manager, or call close() when done.
     """
 
-    def __init__(self, pages: Mapping[str, str | Page] | None = None, content: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        pages: Mapping[str, str | Page] | None = None,
+        content: Sequence[str] = (),
+        tooling: bool = False,
+    ) -> None:
         self.root = pathlib.Path(tempfile.mkdtemp())
         self.path = self.root / "site"
         self._builds = 0
@@ -174,6 +180,11 @@ class IsolatedSite:
                 target = self.path / "content" / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _copy_entry(source, target)
+            if tooling:
+                shutil.copy(ROOT / "package.json", self.path / "package.json")
+                shutil.copytree(ROOT / "scripts", self.path / "scripts")
+                if (ROOT / "node_modules").exists():
+                    (self.path / "node_modules").symlink_to(ROOT / "node_modules")
             self.stage(pages or {})
         except BaseException:
             self.close()
@@ -201,12 +212,22 @@ class IsolatedSite:
                 else:
                     shutil.copy(source, target)
 
-    def build(self, config_text="", env_extra=None, extra_args=()):
-        """Build the site copy into a new output folder. Returns a BuildResult, also for a failed build."""
+    def build(
+        self,
+        config_text: str = "",
+        env_extra: Mapping[str, str] | None = None,
+        extra_args: Sequence[str] = (),
+        shared_cache: bool = False,
+    ) -> BuildResult:
+        """Build the site copy into a new output folder. Returns a BuildResult, also for a failed build.
+
+        Each build has a new Hugo cache. Builds with shared_cache use one cache for this site.
+        """
         self._builds += 1
         work = self.root / f"work-{self._builds}"
         work.mkdir()
-        result, destination = build_site(self.path, work, config_text, env_extra, extra_args)
+        cache_dir = self.root / "shared-cache" if shared_cache else None
+        result, destination = build_site(self.path, work, config_text, env_extra, extra_args, cache_dir)
         return BuildResult(result.returncode, result.stdout, result.stderr, destination)
 
 
@@ -221,16 +242,11 @@ class FeedSiteTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server = start_server(cls.handler)
+        cls.addClassCleanup(stop_server, cls.server)
         cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
-        cls.site = copy_site()
-
-    @classmethod
-    def tearDownClass(cls):
-        stop_server(cls.server)
-        shutil.rmtree(cls.site, ignore_errors=True)
+        cls.site = cls.enterClassContext(IsolatedSite())
 
     def build_in_new_work_dir(self, config_text, env_extra=None, site=None):
-        """Build the site copy (or site, when given) in a fresh work folder. Returns (CompletedProcess, destination)."""
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        return build_site(self.site if site is None else site, work, config_text, env_extra)
+        """Build the site copy (or site, when given) with a new output folder and a new cache. Returns (BuildResult, destination)."""
+        result = (self.site if site is None else site).build(config_text, env_extra)
+        return result, result.destination

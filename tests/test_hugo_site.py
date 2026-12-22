@@ -220,5 +220,15 @@ class TestIsolatedSite(unittest.TestCase):
         self.assertIn("unable to parse date: 2026-02-31", result.stdout + result.stderr)
 
 
+    def test_tooling_copy_holds_the_scripts_and_the_package_manifest(self):
+        with hugo_site.IsolatedSite() as plain:
+            self.assertFalse((plain.path / "scripts").exists())
+            self.assertFalse((plain.path / "package.json").exists())
+        with hugo_site.IsolatedSite(tooling=True) as site:
+            self.assertTrue((site.path / "scripts" / "run_fast_checks.js").is_file())
+            self.assertTrue((site.path / "package.json").is_file())
+            self.assertEqual((site.path / "node_modules").exists(), (hugo_site.ROOT / "node_modules").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

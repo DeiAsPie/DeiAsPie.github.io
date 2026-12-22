@@ -1,10 +1,7 @@
-import pathlib
 import re
-import shutil
-import tempfile
 import unittest
 
-from hugo_site import ROOT, build_site, copy_site, stage_article
+from hugo_site import ROOT, IsolatedSite
 
 # probe-case is spelled with different letter case on two articles: one tag.
 # probe-pair is on one article until the second build adds a second.
@@ -16,28 +13,24 @@ ARTICLES = {
 SECOND_PAIR_ARTICLE = {"d": ["probe-pair"]}
 
 
-def _build_isolated(articles):
-    """Build an isolated copy of the site with content/tags and the fixture articles."""
-    site = copy_site(content_dirs=("tags",))
-    work = pathlib.Path(tempfile.mkdtemp())
-    try:
-        for slug, tags in articles.items():
-            tag_list = ", ".join(f'"{tag}"' for tag in tags)
-            stage_article(
-                site,
-                f"recommendations/_test_tag_pages/{slug}",
-                f"---\ntitle: Tag Probe {slug}\ndate: 2025-01-01\n"
-                f"description: Tag page fixture\ntags: [{tag_list}]\n---\nBody\n",
-            )
-        result, destination = build_site(site, work, "", extra_args=("--minify",))
-        if result.returncode != 0:
-            raise RuntimeError(f"hugo failed ({result.returncode}): {result.stderr}")
-        return work, destination
-    except BaseException:
-        shutil.rmtree(work, ignore_errors=True)
-        raise
-    finally:
-        shutil.rmtree(site, ignore_errors=True)
+def _build(site):
+    """Build the isolated site and return the output folder; a failed build is an error."""
+    result = site.build(extra_args=("--minify",))
+    if result.returncode != 0:
+        raise RuntimeError(f"hugo failed ({result.returncode}): {result.stderr}")
+    return result.destination
+
+
+def _tag_articles(articles):
+    """Fixture pages for the given {slug: tags} articles."""
+    pages = {}
+    for slug, tags in articles.items():
+        tag_list = ", ".join(f'"{tag}"' for tag in tags)
+        pages[f"recommendations/_test_tag_pages/{slug}"] = (
+            f"---\ntitle: Tag Probe {slug}\ndate: 2025-01-01\n"
+            f"description: Tag page fixture\ntags: [{tag_list}]\n---\nBody\n"
+        )
+    return pages
 
 
 def _article_html(site, slug):
@@ -52,13 +45,10 @@ def _tag_link_count(html, tag):
 class TestTagPages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.before_work, cls.before = _build_isolated(ARTICLES)
-        cls.after_work, cls.after = _build_isolated({**ARTICLES, **SECOND_PAIR_ARTICLE})
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.before_work, ignore_errors=True)
-        shutil.rmtree(cls.after_work, ignore_errors=True)
+        site = cls.enterClassContext(IsolatedSite(pages=_tag_articles(ARTICLES), content=("tags",)))
+        cls.before = _build(site)
+        site.stage(_tag_articles(SECOND_PAIR_ARTICLE))
+        cls.after = _build(site)
 
     def test_live_recommendations_directory_is_untouched(self):
         """Isolated tag-page builds never create fixtures in the live recommendations directory."""
@@ -111,11 +101,8 @@ class TestTagPages(unittest.TestCase):
 class TestAllSingleUseTags(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.work, cls.site = _build_isolated({"a": ["solo-one"], "b": ["solo-two"]})
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
+        pages = _tag_articles({"a": ["solo-one"], "b": ["solo-two"]})
+        cls.site = _build(cls.enterClassContext(IsolatedSite(pages=pages, content=("tags",))))
 
     def test_tags_index_renders_empty_state(self):
         """Every tag single-use: /tags/ still exists for the menu link and is empty."""

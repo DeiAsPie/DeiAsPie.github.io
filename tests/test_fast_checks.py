@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from fast_checks_list import load_list
-from hugo_site import copy_fast_checks_site, stage_article
+from hugo_site import IsolatedSite
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "run_fast_checks.js"
@@ -115,15 +115,12 @@ class FastChecksRunnerTest(unittest.TestCase):
 
     def test_impossible_review_date_surfaces_content_lint_error_before_build(self):
         """An impossible review date fails Lint content quality before Build site (production) runs."""
-        site = copy_fast_checks_site()
-        self.addCleanup(shutil.rmtree, site, True)
-        stage_article(
-            site,
-            "recommendations/_test_fast_checks_bad_date",
-            "---\ntitle: Bad Review Date\ndate: 2026-01-01\nlastReviewed: 2026-02-31\n---\n# Bad Review Date\n",
+        bad_page = "---\ntitle: Bad Review Date\ndate: 2026-01-01\nlastReviewed: 2026-02-31\n---\n# Bad Review Date\n"
+        site = self.enterContext(
+            IsolatedSite(pages={"recommendations/_test_fast_checks_bad_date": bad_page}, tooling=True)
         )
         checks = [(name, cmd) for name, cmd in load_list() if name != "Run tests"]
-        result = self.run_runner(checks, root=site)
+        result = self.run_runner(checks, root=site.path)
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output)
         self.assertIn("Fast check failed: Lint content quality", output)
