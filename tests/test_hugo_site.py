@@ -122,5 +122,103 @@ class TestBuiltSiteOutput(unittest.TestCase):
         self.assertLess(webp_match.start(), img_match.start(), f"Expected webp < img in: {picture}")
 
 
+PROBE_PAGE = "---\ntitle: Probe Page\ndate: 2025-01-01\ndescription: Probe fixture\n---\nProbe body text\n"
+IMPOSSIBLE_DATE_PAGE = (
+    "---\ntitle: Bad Date\ndate: 2025-01-01\nlastReviewed: 2026-02-31\ndescription: Probe fixture\n---\nBody\n"
+)
+# Minimal valid 1x1 transparent PNG
+TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
+    b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+class TestIsolatedSite(unittest.TestCase):
+    def test_one_call_builds_staged_page_in_isolated_copy(self):
+        with hugo_site.IsolatedSite(pages={"recommendations/_probe": PROBE_PAGE}) as site:
+            result = site.build()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rendered = result.destination / "recommendations" / "_probe" / "index.html"
+            self.assertIn("Probe body text", rendered.read_text(encoding="utf-8"))
+            self.assertNotIn(hugo_site.ROOT, result.destination.parents)
+        self.assertFalse((hugo_site.ROOT / "content" / "recommendations" / "_probe").exists())
+
+
+    def test_bundle_files_of_staged_page_reach_output(self):
+        page = hugo_site.Page(PROBE_PAGE, files={"logo.png": TINY_PNG})
+        with hugo_site.IsolatedSite(pages={"recommendations/_probe": page}) as site:
+            result = site.build()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            published = result.destination / "recommendations" / "_probe" / "logo.png"
+            self.assertEqual(published.read_bytes(), TINY_PNG)
+
+
+    def test_real_content_is_included_only_on_request(self):
+        with hugo_site.IsolatedSite() as bare:
+            result = bare.build()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((result.destination / "recommendations" / "bitwarden").exists())
+        with hugo_site.IsolatedSite(content=("recommendations/bitwarden",)) as site:
+            result = site.build()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rendered = result.destination / "recommendations" / "bitwarden" / "index.html"
+            self.assertIn("Bitwarden", rendered.read_text(encoding="utf-8"))
+
+    def test_missing_real_content_is_an_error_and_leaves_no_folder(self):
+        before = set(pathlib.Path(tempfile.gettempdir()).iterdir())
+        with self.assertRaises(FileNotFoundError):
+            hugo_site.IsolatedSite(content=("recommendations/_no_such_page",))
+        self.assertEqual(set(pathlib.Path(tempfile.gettempdir()).iterdir()), before)
+
+
+    def test_temporary_folders_are_removed_after_success_failure_and_build_error(self):
+        with hugo_site.IsolatedSite(pages={"recommendations/_probe": PROBE_PAGE}) as passed:
+            result = passed.build()
+            self.assertTrue(result.destination.is_dir())
+        self.assertFalse(passed.root.exists())
+        self.assertFalse(result.destination.exists())
+
+        with self.assertRaises(ZeroDivisionError):
+            with hugo_site.IsolatedSite() as failed:
+                failed.build()
+                1 / 0
+        self.assertFalse(failed.root.exists())
+
+        with hugo_site.IsolatedSite(pages={"recommendations/_bad": IMPOSSIBLE_DATE_PAGE}) as broken:
+            self.assertNotEqual(broken.build().returncode, 0)
+        self.assertFalse(broken.root.exists())
+
+
+    def test_rendered_page_is_read_by_site_path(self):
+        with hugo_site.IsolatedSite(pages={"recommendations/_probe": PROBE_PAGE}) as site:
+            result = site.build()
+            self.assertIn("Probe body text", result.page("recommendations/_probe"))
+            self.assertEqual(result.page("/recommendations/_probe/"), result.page("recommendations/_probe"))
+            self.assertIn("Latest privacy tools", result.page(""))
+            self.assertNotIn("Latest privacy tools", result.page("recommendations/_probe"))
+
+
+    def test_second_build_on_same_copy_shows_changed_pages(self):
+        with hugo_site.IsolatedSite(pages={"recommendations/_probe": PROBE_PAGE}) as site:
+            first = site.build()
+            site.stage({
+                "recommendations/_probe": PROBE_PAGE.replace("Probe body text", "Changed body text"),
+                "recommendations/_second": PROBE_PAGE,
+            })
+            second = site.build()
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertIn("Changed body text", second.page("recommendations/_probe"))
+            self.assertIn("Probe body text", second.page("recommendations/_second"))
+            self.assertIn("Probe body text", first.page("recommendations/_probe"))
+            self.assertFalse((first.destination / "recommendations" / "_second").exists())
+
+    def test_failed_build_returns_exit_code_and_error_text(self):
+        with hugo_site.IsolatedSite(pages={"recommendations/_bad": IMPOSSIBLE_DATE_PAGE}) as site:
+            result = site.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unable to parse date: 2026-02-31", result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
