@@ -1,7 +1,8 @@
+import pathlib
 import re
 import unittest
 
-from hugo_site import ROOT, IsolatedSite
+from hugo_site import ROOT, BuildResult, IsolatedSite
 
 # probe-case is spelled with different letter case on two articles: one tag.
 # probe-pair is on one article until the second build adds a second.
@@ -13,11 +14,18 @@ ARTICLES = {
 SECOND_PAIR_ARTICLE = {"d": ["probe-pair"]}
 
 
-def _build(site):
-    """Build the isolated site and return the output folder; a failed build is an error."""
+class HugoBuildError(RuntimeError):
+    """A fixture build that must pass has failed."""
+
+    def __init__(self, result: BuildResult) -> None:
+        super().__init__(f"hugo failed ({result.returncode}): {result.stderr}")
+
+
+def _build(site: IsolatedSite) -> pathlib.Path:
+    """Build the isolated site and return the output folder."""
     result = site.build(extra_args=("--minify",))
     if result.returncode != 0:
-        raise RuntimeError(f"hugo failed ({result.returncode}): {result.stderr}")
+        raise HugoBuildError(result)
     return result.destination
 
 
@@ -45,7 +53,8 @@ def _tag_link_count(html, tag):
 class TestTagPages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        site = cls.enterClassContext(IsolatedSite(pages=_tag_articles(ARTICLES), content=("tags",)))
+        pages = _tag_articles(ARTICLES)
+        site = cls.enterClassContext(IsolatedSite(pages=pages, content=("tags",)))
         cls.before = _build(site)
         site.stage(_tag_articles(SECOND_PAIR_ARTICLE))
         cls.after = _build(site)
@@ -102,7 +111,8 @@ class TestAllSingleUseTags(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         pages = _tag_articles({"a": ["solo-one"], "b": ["solo-two"]})
-        cls.site = _build(cls.enterClassContext(IsolatedSite(pages=pages, content=("tags",))))
+        site = cls.enterClassContext(IsolatedSite(pages=pages, content=("tags",)))
+        cls.site = _build(site)
 
     def test_tags_index_renders_empty_state(self):
         """Every tag single-use: /tags/ still exists for the menu link and is empty."""

@@ -28,7 +28,13 @@ MINIFY = ("--minify",)
 # The parts of the JSON-LD output that these tests read.
 Article = TypedDict(
     "Article",
-    {"@type": str, "headline": str, "description": str, "datePublished": str, "dateModified": str},
+    {
+        "@type": str,
+        "headline": str,
+        "description": str,
+        "datePublished": str,
+        "dateModified": str,
+    },
     total=False,
 )
 JsonLd = TypedDict("JsonLd", {"@context": str, "@graph": list[Article]}, total=False)
@@ -37,7 +43,9 @@ JsonLd = TypedDict("JsonLd", {"@context": str, "@graph": list[Article]}, total=F
 def _key_pages(pages: dict[str, list[str]]) -> dict[str, str]:
     """One fixture page per slug. Each value is a list of review date lines, in listing order."""
     return {
-        f"{KEYS}/{slug}": KEYS_PAGE.format(lines="".join(f"{line}\n" for line in review_lines))
+        f"{KEYS}/{slug}": KEYS_PAGE.format(
+            lines="".join(f"{line}\n" for line in review_lines)
+        )
         for slug, review_lines in pages.items()
     }
 
@@ -54,12 +62,20 @@ def _extract_meta_content(rendered: str, attr: str, value: str) -> str | None:
 
 def _json_ld(rendered: str) -> JsonLd | None:
     """The JSON-LD data of a rendered page, or None if the page has no JSON-LD script."""
-    match = re.search(r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>', rendered, re.DOTALL)
+    match = re.search(
+        r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>',
+        rendered,
+        re.DOTALL,
+    )
     return json.loads(match.group(1)) if match else None
 
 
 class TestSeoJsonLd(unittest.TestCase):
-    def _build(self, pages: Mapping[str, str | Page] | None = None, content: tuple[str, ...] = ()) -> BuildResult:
+    def _build(
+        self,
+        pages: Mapping[str, str | Page] | None = None,
+        content: tuple[str, ...] = (),
+    ) -> BuildResult:
         """Build an isolated site copy that holds only the given fixture pages and real content."""
         self.site = self.enterContext(IsolatedSite(pages=pages, content=content))
         return self.site.build(extra_args=MINIFY)
@@ -69,94 +85,119 @@ class TestSeoJsonLd(unittest.TestCase):
         data = _json_ld(rendered)
         if data is None:
             self.fail("Rendered page must contain JSON-LD script")
-        self.assertIn("@graph", data)
+        assert "@graph" in data
         articles = [item for item in data["@graph"] if item.get("@type") == "Article"]
-        self.assertEqual(len(articles), 1, "Must contain exactly one Article object in @graph")
+        assert len(articles) == 1, "Must contain exactly one Article object in @graph"
         return articles[0]
 
     def _date_modified(self, result: BuildResult, slug: str) -> str:
         return self._article(result.page(f"{KEYS}/{slug}"))["dateModified"]
 
-    def test_bitwarden_article_jsonld(self):
+    def test_bitwarden_article_jsonld(self) -> None:
         """Verify recommendation page outputs valid Article JSON-LD with dateModified."""
         result = self._build(content=("recommendations/bitwarden",))
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert result.returncode == 0, result.stderr
 
         article = self._article(result.page("recommendations/bitwarden"))
-        self.assertEqual(article["headline"], "Bitwarden")
-        self.assertIn("datePublished", article)
-        self.assertIn("dateModified", article)
-        self.assertRegex(article["datePublished"], r"^\d{4}-\d{2}-\d{2}$")
-        self.assertRegex(article["dateModified"], r"^\d{4}-\d{2}-\d{2}$")
+        assert article["headline"] == "Bitwarden"
+        assert "datePublished" in article
+        assert "dateModified" in article
+        assert re.search(r"^\d{4}-\d{2}-\d{2}$", article["datePublished"])
+        assert re.search(r"^\d{4}-\d{2}-\d{2}$", article["dateModified"])
 
-    def test_isolated_build_holds_only_named_content(self):
+    def test_isolated_build_holds_only_named_content(self) -> None:
         """Verify an SEO build renders the named real page and no other real recommendation."""
         result = self._build(content=("recommendations/bitwarden",))
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert result.returncode == 0, result.stderr
         section = result.destination / "recommendations"
         # "page" is the pagination folder of the section list, not a recommendation.
         rendered = {path.name for path in section.iterdir() if path.is_dir()} - {"page"}
-        self.assertEqual(rendered, {"bitwarden"})
+        assert rendered == {"bitwarden"}
 
-    def test_hugo_rendering_datemodified_precedence(self):
+    def test_hugo_rendering_datemodified_precedence(self) -> None:
         """Verify Hugo template renders Article JSON-LD dateModified reflecting max(lastReviewed, lastmod)."""
         # Case 1: lastReviewed is newer than lastmod -> dateModified should be lastReviewed
         result = self._build({SAMPLE: SAMPLE_PAGE.format(lastmod="2025-06-01")})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self._article(result.page(SAMPLE))["dateModified"],
-            "2026-08-01",
-            "dateModified should use lastReviewed when it is newer than lastmod",
+        assert result.returncode == 0, result.stderr
+        assert self._article(result.page(SAMPLE))["dateModified"] == "2026-08-01", (
+            "dateModified should use lastReviewed when it is newer than lastmod"
         )
 
         # Case 2: lastmod is newer than lastReviewed -> dateModified should be lastmod (avoids backdating)
         self.site.stage({SAMPLE: SAMPLE_PAGE.format(lastmod="2026-09-01")})
         result = self.site.build(extra_args=MINIFY)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self._article(result.page(SAMPLE))["dateModified"],
-            "2026-09-01",
-            "dateModified should use lastmod when it is newer than lastReviewed (avoiding backdating)",
+        assert result.returncode == 0, result.stderr
+        assert self._article(result.page(SAMPLE))["dateModified"] == "2026-09-01", (
+            "dateModified should use lastmod when it is newer than lastReviewed (avoiding backdating)"
         )
 
-    def test_review_date_spellings_give_one_value(self):
+    def test_review_date_spellings_give_one_value(self) -> None:
         """Verify every spelling of the review date key gives the same dateModified in the SEO output."""
-        spellings = {"camel": "lastReviewed", "lower": "lastreviewed", "upper": "LASTREVIEWED", "mixed": "LastReviewed"}
-        result = self._build(_key_pages({f"spell-{name}": [f"{key}: 2026-08-01"] for name, key in spellings.items()}))
-        self.assertEqual(result.returncode, 0, result.stderr)
+        spellings = {
+            "camel": "lastReviewed",
+            "lower": "lastreviewed",
+            "upper": "LASTREVIEWED",
+            "mixed": "LastReviewed",
+        }
+        result = self._build(
+            _key_pages(
+                {
+                    f"spell-{name}": [f"{key}: 2026-08-01"]
+                    for name, key in spellings.items()
+                }
+            )
+        )
+        assert result.returncode == 0, result.stderr
         for name in spellings:
             with self.subTest(spelling=name):
-                self.assertEqual(self._date_modified(result, f"spell-{name}"), "2026-08-01")
+                assert self._date_modified(result, f"spell-{name}") == "2026-08-01"
 
-    def test_two_review_date_keys_in_both_listing_orders(self):
+    def test_two_review_date_keys_in_both_listing_orders(self) -> None:
         """Verify lastReviewed wins over lastreviewed in the SEO output, in both listing orders."""
         pages = {
-            "pair-camel-first": ["lastReviewed: 2026-02-10", "lastreviewed: 2026-03-10"],
-            "pair-lower-first": ["lastreviewed: 2026-03-10", "lastReviewed: 2026-02-10"],
+            "pair-camel-first": [
+                "lastReviewed: 2026-02-10",
+                "lastreviewed: 2026-03-10",
+            ],
+            "pair-lower-first": [
+                "lastreviewed: 2026-03-10",
+                "lastReviewed: 2026-02-10",
+            ],
         }
         result = self._build(_key_pages(pages))
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert result.returncode == 0, result.stderr
         for slug in pages:
             with self.subTest(page=slug):
-                self.assertEqual(self._date_modified(result, slug), "2026-02-10")
+                assert self._date_modified(result, slug) == "2026-02-10"
 
-    def test_impossible_review_date_under_winning_key_fails_build(self):
+    def test_impossible_review_date_under_winning_key_fails_build(self) -> None:
         """Verify an impossible lastReviewed date stops the Hugo build with the verified error."""
-        result = self._build(_key_pages({"invalid-winner": ["lastReviewed: 2026-02-31", "lastreviewed: 2026-02-10"]}))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(
-            "error calling dateFormat: unable to parse date: 2026-02-31",
-            result.stdout + result.stderr,
+        result = self._build(
+            _key_pages(
+                {
+                    "invalid-winner": [
+                        "lastReviewed: 2026-02-31",
+                        "lastreviewed: 2026-02-10",
+                    ]
+                }
+            )
+        )
+        assert result.returncode != 0
+        assert (
+            "error calling dateFormat: unable to parse date: 2026-02-31"
+            in result.stdout + result.stderr
         )
 
-    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(self):
+    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(
+        self,
+    ) -> None:
         """Verify the SEO output emits the calendar date of a review date with a time part. This pins the current SEO partial; the watchdog and the lint reject the time part."""
         value = case_by_id("invalid-time-part-with-zone")["dates"][0]["value"]
         result = self._build(_key_pages({"time-part": [f"lastReviewed: {value}"]}))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self._date_modified(result, "time-part"), value.split("T", 1)[0])
+        assert result.returncode == 0, result.stderr
+        assert self._date_modified(result, "time-part") == value.split("T", 1)[0]
 
-    def test_jsonld_description_preserves_raw_characters(self):
+    def test_jsonld_description_preserves_raw_characters(self) -> None:
         """Verify JSON-LD description is not double-encoded when description has quotes and ampersands."""
         raw_desc = 'Privacy & security "essentials" for 2026'
         page = (
@@ -168,10 +209,10 @@ class TestSeoJsonLd(unittest.TestCase):
             "# Test Escaping Sample\n"
         )
         result = self._build({SAMPLE: page})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self._article(result.page(SAMPLE))["description"], raw_desc)
+        assert result.returncode == 0, result.stderr
+        assert self._article(result.page(SAMPLE))["description"] == raw_desc
 
-    def test_description_fallback_matches_across_meta_og_and_jsonld(self):
+    def test_description_fallback_matches_across_meta_og_and_jsonld(self) -> None:
         """Verify description fallback matches across meta description, og:description, and Article JSON-LD."""
         cases = {
             "from-description": (
@@ -191,25 +232,27 @@ class TestSeoJsonLd(unittest.TestCase):
                 None,
             ),
         }
-        result = self._build({f"{KEYS}/{slug}": md_text for slug, (md_text, _) in cases.items()})
-        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self._build(
+            {f"{KEYS}/{slug}": md_text for slug, (md_text, _) in cases.items()}
+        )
+        assert result.returncode == 0, result.stderr
         for slug, (_, expected) in cases.items():
             with self.subTest(case=slug):
                 rendered = result.page(f"{KEYS}/{slug}")
                 meta_desc = _extract_meta_content(rendered, "name", "description")
                 og_desc = _extract_meta_content(rendered, "property", "og:description")
-                self.assertIsNotNone(meta_desc, f"Missing meta description in {slug}")
-                self.assertIsNotNone(og_desc, f"Missing og:description in {slug}")
+                assert meta_desc is not None, f"Missing meta description in {slug}"
+                assert og_desc is not None, f"Missing og:description in {slug}"
                 ld_desc = self._article(rendered)["description"]
 
-                self.assertEqual(meta_desc, og_desc)
-                self.assertEqual(ld_desc, meta_desc)
+                assert meta_desc == og_desc
+                assert ld_desc == meta_desc
                 if expected is not None:
-                    self.assertEqual(ld_desc, expected)
+                    assert ld_desc == expected
                 else:
-                    self.assertTrue(len(ld_desc) > 0)
+                    assert len(ld_desc) > 0
 
-    def test_og_image_prefers_logo_in_page_bundle(self):
+    def test_og_image_prefers_logo_in_page_bundle(self) -> None:
         """Verify og:image prefers logo.* over alphabetically earlier bundle images and falls back to default."""
         cases = {
             "with-logo": (["a-banner.png", "logo.png"], "logo.png"),
@@ -219,29 +262,32 @@ class TestSeoJsonLd(unittest.TestCase):
         pages = {
             f"{KEYS}/{slug}": Page(
                 f"---\ntitle: OG Image {slug}\ndate: 2025-01-01\ndescription: OG test\n---\n# OG\n",
-                files={name: TINY_PNG for name in files},
+                files=dict.fromkeys(files, TINY_PNG),
             )
             for slug, (files, _) in cases.items()
         }
         result = self._build(pages)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        assert result.returncode == 0, result.stderr
         for slug, (_, expected_suffix) in cases.items():
             with self.subTest(case=slug):
-                og_img = _extract_meta_content(result.page(f"{KEYS}/{slug}"), "property", "og:image")
+                og_img = _extract_meta_content(
+                    result.page(f"{KEYS}/{slug}"), "property", "og:image"
+                )
                 if og_img is None:
                     self.fail(f"Missing og:image in {slug}")
-                self.assertTrue(
-                    og_img.endswith(expected_suffix),
-                    f"Expected og:image to end with {expected_suffix!r}, got {og_img!r}",
+                assert og_img.endswith(expected_suffix), (
+                    f"Expected og:image to end with {expected_suffix!r}, got {og_img!r}"
                 )
 
 
 class TestSeoTestsLeaveWorkingTreeUntouched(unittest.TestCase):
     """Runs after TestSeoJsonLd in a run of this module."""
 
-    def test_no_fixture_folder_in_real_content(self):
+    def test_no_fixture_folder_in_real_content(self) -> None:
         fixtures = sorted(path.name for path in REAL_RECOMMENDATIONS.glob("_test_*"))
-        self.assertEqual(fixtures, [], "SEO tests must not write fixture pages into the real content folder")
+        assert fixtures == [], (
+            "SEO tests must not write fixture pages into the real content folder"
+        )
 
 
 if __name__ == "__main__":

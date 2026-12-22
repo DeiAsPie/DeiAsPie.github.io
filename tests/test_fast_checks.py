@@ -115,10 +115,12 @@ class FastChecksRunnerTest(unittest.TestCase):
 
     def test_impossible_review_date_surfaces_content_lint_error_before_build(self):
         """An impossible review date fails Lint content quality before Build site (production) runs."""
-        bad_page = "---\ntitle: Bad Review Date\ndate: 2026-01-01\nlastReviewed: 2026-02-31\n---\n# Bad Review Date\n"
-        site = self.enterContext(
-            IsolatedSite(pages={"recommendations/_test_fast_checks_bad_date": bad_page}, tooling=True)
+        bad_page = (
+            "---\ntitle: Bad Review Date\ndate: 2026-01-01\n"
+            "lastReviewed: 2026-02-31\n---\n# Bad Review Date\n"
         )
+        pages = {"recommendations/_test_fast_checks_bad_date": bad_page}
+        site = self.enterContext(IsolatedSite(pages=pages, tooling=True))
         checks = [(name, cmd) for name, cmd in load_list() if name != "Run tests"]
         result = self.run_runner(checks, root=site.path)
         output = result.stdout + result.stderr

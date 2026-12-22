@@ -185,7 +185,7 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
                 self.assertIn(f"Odysee feed for channel {HANDLE}", result.stderr)
                 self.assertIn("skipping", result.stderr)
                 self.assertIn("configured to 5s", result.stderr)
-                self.assertNotIn("Latest on Odysee", result.page(""))
+                assert "Latest on Odysee" not in result.page("")
 
     def test_bad_xml_fails_build_and_names_channel(self):
         truncated = _rss(_item("Truncated fixture", pub_date=_pub_date(1), link="https://odysee.com/@DeiAsPie:1/t"))
@@ -209,7 +209,7 @@ class TestOdyseeFeedToday(FeedSiteTestCase):
                     f"Odysee feed for channel {HANDLE} returned {media} instead of XML, skipping",
                     result.stderr,
                 )
-                self.assertNotIn("Latest on Odysee", result.page(""))
+                assert "Latest on Odysee" not in result.page("")
 
     def test_item_missing_title_link_or_date_is_dropped_silently(self):
         missing = {

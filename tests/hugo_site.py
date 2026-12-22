@@ -1,4 +1,7 @@
-"""Shared setup for the Hugo site tests: IsolatedSite builds an isolated copy of the site; the feed helpers serve a local feed."""
+"""Shared setup for the Hugo site tests.
+
+IsolatedSite builds an isolated copy of the site; the feed helpers serve a local feed.
+"""
 
 import dataclasses
 import http.server
@@ -16,7 +19,9 @@ from typing import Self
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
-LIVE_FEED_BASE = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))["params"]["odysee"]["feedBase"]
+LIVE_FEED_BASE = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))[
+    "params"
+]["odysee"]["feedBase"]
 HANDLE = "@DeiAsPie:1"
 
 
@@ -50,6 +55,9 @@ def stop_server(server):
     server.server_close()
 
 
+# Full path of the Hugo program when the shell finds one.
+_HUGO = shutil.which("hugo") or "hugo"
+
 # The only parts of the repo that a Hugo build reads. Local tool state
 # (.claude, .mcp.json) is not in this list, so it never reaches a test site.
 # NOTE: add a new Hugo input folder (for example data or i18n) to _SITE_PARTS.
@@ -62,6 +70,14 @@ def _copy_entry(source, dest):
         shutil.copytree(source, dest)
     elif source.is_file():
         shutil.copy(source, dest)
+
+
+def _real_content(name: str) -> pathlib.Path:
+    """Path of the real content with this name; a missing name is an error."""
+    source = ROOT / "content" / name
+    if not source.exists():
+        raise FileNotFoundError(source)
+    return source
 
 
 def _fill_site(site: pathlib.Path) -> None:
@@ -103,7 +119,9 @@ class BuildResult:
 
     def page(self, site_path: str) -> str:
         """Text of the rendered page at site_path. The empty path is the homepage."""
-        return (self.destination / site_path.strip("/") / "index.html").read_text(encoding="utf-8")
+        return (self.destination / site_path.strip("/") / "index.html").read_text(
+            encoding="utf-8"
+        )
 
 
 class IsolatedSite:
@@ -119,6 +137,7 @@ class IsolatedSite:
         self,
         pages: Mapping[str, str | Page] | None = None,
         content: Sequence[str] = (),
+        *,
         tooling: bool = False,
     ) -> None:
         self.root = pathlib.Path(tempfile.mkdtemp())
@@ -127,9 +146,7 @@ class IsolatedSite:
         try:
             _fill_site(self.path)
             for name in content:
-                source = ROOT / "content" / name
-                if not source.exists():
-                    raise FileNotFoundError(f"no real content at {source}")
+                source = _real_content(name)
                 target = self.path / "content" / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _copy_entry(source, target)
@@ -178,6 +195,7 @@ class IsolatedSite:
         config_text: str = "",
         env_extra: Mapping[str, str] | None = None,
         extra_args: Sequence[str] = (),
+        *,
         shared_cache: bool = False,
     ) -> BuildResult:
         """Build the site copy into a new output folder. Returns a BuildResult, also for a failed build.
@@ -191,13 +209,20 @@ class IsolatedSite:
         test_config.write_text(config_text, encoding="utf-8")
         # The feed address setting of the caller's shell must not reach a test build.
         env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
-        env["HUGO_CACHEDIR"] = str(self.root / "shared-cache" if shared_cache else work / "cache")
+        env["HUGO_CACHEDIR"] = str(
+            self.root / "shared-cache" if shared_cache else work / "cache"
+        )
         env.update(env_extra or {})
         destination = work / "public"
         result = subprocess.run(
             [
-                "hugo", "-s", str(self.path), "-d", str(destination),
-                "--config", f"{self.path / 'hugo.toml'},{test_config}",
+                _HUGO,
+                "-s",
+                str(self.path),
+                "-d",
+                str(destination),
+                "--config",
+                f"{self.path / 'hugo.toml'},{test_config}",
                 *extra_args,
             ],
             env=env,
