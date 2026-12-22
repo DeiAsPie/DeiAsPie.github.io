@@ -92,6 +92,32 @@ tests/
 
 - Template validation
 - Hugo template forbidden patterns
+- Hugo build tests (see below)
+
+### Hugo build tests
+
+A test that needs a Hugo build uses `IsolatedSite` from `tests/hugo_site.py`. It copies the site into a temporary folder, writes the fixture pages there, runs the real `hugo` program, and removes the folder at the end. No test writes to the real `content/` folder or the real `public/` folder, and a test reads real content only when it names that content.
+
+```python
+from hugo_site import IsolatedSite, Page
+
+class TestSample(unittest.TestCase):
+    def test_sample_page_is_rendered(self):
+        page = "---\ntitle: Sample\ndate: 2025-01-01\n---\nSample body\n"
+        site = self.enterContext(IsolatedSite(pages={"recommendations/sample": page}))
+        result = site.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Sample body", result.page("recommendations/sample"))
+```
+
+- `pages` maps a site path to the text of its `index.md`, or to a `Page` with extra bundle files: `Page(text, files={"logo.png": TINY_PNG})`. A file value is bytes, or the path of a file to copy.
+- `content` names real content to include, for example `content=("tags",)` or `content=("recommendations/bitwarden",)`.
+- `tooling=True` adds `package.json`, `scripts/` and a `node_modules` link, for a run of the fast checks runner with `site.path` as its root.
+- `site.build()` takes `config_text` (extra Hugo config, TOML), `env_extra` (extra environment values), `extra_args` (extra `hugo` arguments, for example `("--minify",)`) and `shared_cache=True` (one Hugo cache for the builds of this site; the default is a new cache for each build).
+- The result has `returncode`, `stdout`, `stderr`, `destination` (the output folder) and `page(site_path)` (the text of a rendered page; `page("")` is the homepage).
+- `site.stage(pages)` then `site.build()` gives a second build with changed pages. A staged page replaces the page at the same site path, with its bundle files.
+- A failed build returns its exit code and error text in the result; it does not raise an error.
+- The feed tests use `FeedSiteTestCase`, which adds a local feed server to an `IsolatedSite`.
 
 ## WebKit Testing Setup
 
