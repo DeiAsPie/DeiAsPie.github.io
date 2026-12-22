@@ -1,5 +1,9 @@
-"""Shared setup for the Hugo site tests: a copy of the site, a local feed server, and one Hugo build."""
+"""Shared setup for the Hugo site tests.
 
+IsolatedSite builds an isolated copy of the site; the feed helpers serve a local feed.
+"""
+
+import dataclasses
 import http.server
 import os
 import pathlib
@@ -9,10 +13,15 @@ import tempfile
 import threading
 import tomllib
 import unittest
+from collections.abc import Mapping, Sequence
+from types import TracebackType
+from typing import Self
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
-LIVE_FEED_BASE = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))["params"]["odysee"]["feedBase"]
+LIVE_FEED_BASE = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))[
+    "params"
+]["odysee"]["feedBase"]
 HANDLE = "@DeiAsPie:1"
 
 
@@ -46,10 +55,13 @@ def stop_server(server):
     server.server_close()
 
 
+# Full path of the Hugo program when the shell finds one.
+_HUGO = shutil.which("hugo") or "hugo"
+
 # The only parts of the repo that a Hugo build reads. Local tool state
 # (.claude, .mcp.json) is not in this list, so it never reaches a test site.
-# NOTE: add a new Hugo input folder (for example data or i18n) to SITE_PARTS.
-SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
+# NOTE: add a new Hugo input folder (for example data or i18n) to _SITE_PARTS.
+_SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
 
 
 def _copy_entry(source, dest):
@@ -60,64 +72,174 @@ def _copy_entry(source, dest):
         shutil.copy(source, dest)
 
 
-def copy_site(content_dirs=()):
-    """A copy of the site parts of ROOT with one empty content page and any requested content dirs."""
-    site = pathlib.Path(tempfile.mkdtemp())
-    try:
-        for name in SITE_PARTS:
-            _copy_entry(ROOT / name, site / name)
-        (site / "content").mkdir()
-        shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
-        for name in content_dirs:
-            _copy_entry(ROOT / "content" / name, site / "content" / name)
-    except BaseException:
-        shutil.rmtree(site, ignore_errors=True)
-        raise
-    return site
+def _real_content(name: str) -> pathlib.Path:
+    """Path of the real content with this name; a missing name is an error."""
+    source = ROOT / "content" / name
+    if not source.exists():
+        raise FileNotFoundError(source)
+    return source
 
 
-def stage_article(site, relative_dir, content):
-    """Write an index.md fixture under site/content/<relative_dir>/index.md."""
-    article_dir = site / "content" / relative_dir
-    article_dir.mkdir(parents=True, exist_ok=True)
-    (article_dir / "index.md").write_text(content, encoding="utf-8")
+def _fill_site(site: pathlib.Path) -> None:
+    """Fill site with the site parts of ROOT and the homepage content page."""
+    site.mkdir(parents=True, exist_ok=True)
+    for name in _SITE_PARTS:
+        _copy_entry(ROOT / name, site / name)
+    (site / "content").mkdir()
+    shutil.copy(ROOT / "content" / "_index.md", site / "content" / "_index.md")
 
 
-def copy_fast_checks_site():
-    """Copy the site plus package.json, scripts, and a node_modules link for fast-checks runs."""
-    site = copy_site()
-    try:
-        shutil.copy(ROOT / "package.json", site / "package.json")
-        shutil.copytree(ROOT / "scripts", site / "scripts")
-        node_modules = ROOT / "node_modules"
-        if node_modules.exists():
-            (site / "node_modules").symlink_to(node_modules)
-    except BaseException:
-        shutil.rmtree(site, ignore_errors=True)
-        raise
-    return site
+# Minimal valid 1x1 transparent PNG, for fixture pages that need an image.
+TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00"
+    b"\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
-def build_site(site, work, config_text="", env_extra=None, extra_args=()):
-    """Build site into work/public with a test config. Returns (CompletedProcess, destination)."""
-    config = work / "feed-test.toml"
-    config.write_text(config_text, encoding="utf-8")
-    env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
-    env["HUGO_CACHEDIR"] = str(work / "cache")
-    env.update(env_extra or {})
-    destination = work / "public"
-    result = subprocess.run(
-        [
-            "hugo", "-s", str(site), "-d", str(destination),
-            "--config", f"{site / 'hugo.toml'},{config}",
-            *extra_args,
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result, destination
+@dataclasses.dataclass(frozen=True)
+class Page:
+    """A fixture page: the text of its index.md and the extra files of its bundle.
+
+    files maps a file name to its bytes, or to the path of a file to copy.
+    """
+
+    text: str
+    files: Mapping[str, bytes | pathlib.Path] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class BuildResult:
+    """Outcome of one build of an isolated site."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+    destination: pathlib.Path
+
+    def page(self, site_path: str) -> str:
+        """Text of the rendered page at site_path. The empty path is the homepage."""
+        return (self.destination / site_path.strip("/") / "index.html").read_text(
+            encoding="utf-8",
+        )
+
+
+class IsolatedSite:
+    """An isolated copy of the site for build tests.
+
+    The real content and output folders are never touched.
+
+    pages maps a site path (for example "recommendations/sample") to the text
+    of its index.md, or to a Page.
+    content names real content to include, relative to the content folder
+    (for example "tags").
+    tooling adds the package manifest, the scripts and a node_modules link,
+    for runs of the fast checks runner.
+    Use as a context manager, or call close() when done.
+    """
+
+    def __init__(
+        self,
+        pages: Mapping[str, str | Page] | None = None,
+        content: Sequence[str] = (),
+        *,
+        tooling: bool = False,
+    ) -> None:
+        self.root = pathlib.Path(tempfile.mkdtemp())
+        self.path = self.root / "site"
+        self._builds = 0
+        try:
+            _fill_site(self.path)
+            for name in content:
+                source = _real_content(name)
+                target = self.path / "content" / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _copy_entry(source, target)
+            if tooling:
+                shutil.copy(ROOT / "package.json", self.path / "package.json")
+                shutil.copytree(ROOT / "scripts", self.path / "scripts")
+                if (ROOT / "node_modules").exists():
+                    (self.path / "node_modules").symlink_to(ROOT / "node_modules")
+            self.stage(pages or {})
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Remove the site copy and every build output."""
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def stage(self, pages: Mapping[str, str | Page]) -> None:
+        """Write each fixture page into the site copy.
+
+        A page at the same site path is replaced, with its bundle files.
+        """
+        for site_path, entry in pages.items():
+            page = Page(entry) if isinstance(entry, str) else entry
+            page_dir = self.path / "content" / site_path.strip("/")
+            shutil.rmtree(page_dir, ignore_errors=True)
+            page_dir.mkdir(parents=True)
+            (page_dir / "index.md").write_text(page.text, encoding="utf-8")
+            for name, source in page.files.items():
+                target = page_dir / name
+                if isinstance(source, bytes):
+                    target.write_bytes(source)
+                else:
+                    shutil.copy(source, target)
+
+    def build(
+        self,
+        config_text: str = "",
+        env_extra: Mapping[str, str] | None = None,
+        extra_args: Sequence[str] = (),
+        *,
+        shared_cache: bool = False,
+    ) -> BuildResult:
+        """Build the site copy into a new output folder.
+
+        Returns a BuildResult, also for a failed build. Each build has a new
+        Hugo cache. Builds with shared_cache use one cache for this site.
+        """
+        self._builds += 1
+        work = self.root / f"work-{self._builds}"
+        work.mkdir()
+        test_config = work / "test-config.toml"
+        test_config.write_text(config_text, encoding="utf-8")
+        # The feed address setting of the caller's shell must not reach a test build.
+        env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
+        env["HUGO_CACHEDIR"] = str(
+            self.root / "shared-cache" if shared_cache else work / "cache",
+        )
+        env.update(env_extra or {})
+        destination = work / "public"
+        result = subprocess.run(
+            [
+                _HUGO,
+                "-s",
+                str(self.path),
+                "-d",
+                str(destination),
+                "--config",
+                f"{self.path / 'hugo.toml'},{test_config}",
+                *extra_args,
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return BuildResult(result.returncode, result.stdout, result.stderr, destination)
 
 
 class FeedSiteTestCase(unittest.TestCase):
@@ -131,16 +253,6 @@ class FeedSiteTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server = start_server(cls.handler)
+        cls.addClassCleanup(stop_server, cls.server)
         cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
-        cls.site = copy_site()
-
-    @classmethod
-    def tearDownClass(cls):
-        stop_server(cls.server)
-        shutil.rmtree(cls.site, ignore_errors=True)
-
-    def build_in_new_work_dir(self, config_text, env_extra=None, site=None):
-        """Build the site copy (or site, when given) in a fresh work folder. Returns (CompletedProcess, destination)."""
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        return build_site(self.site if site is None else site, work, config_text, env_extra)
+        cls.site = cls.enterClassContext(IsolatedSite())

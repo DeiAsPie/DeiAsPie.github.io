@@ -1,8 +1,5 @@
 import http.server
-import pathlib
 import re
-import shutil
-import tempfile
 import tomllib
 import unittest
 
@@ -12,8 +9,7 @@ from hugo_site import (
     LIVE_FEED_BASE,
     ROOT,
     FeedSiteTestCase,
-    build_site,
-    copy_site,
+    IsolatedSite,
     feed_test_config,
     start_server,
     stop_server,
@@ -44,39 +40,39 @@ class TestFeedSourceSetting(FeedSiteTestCase):
     handler = _FixtureFeed
 
     def _build(self, feed_base=None, env_extra=None):
-        return self.build_in_new_work_dir(feed_test_config(feed_base=feed_base), env_extra)
+        return self.site.build(feed_test_config(feed_base=feed_base), env_extra)
 
     def test_build_setting_sets_feed_address(self):
-        result, destination = self._build(env_extra={FEED_SETTING: self.feed_base})
+        result = self._build(env_extra={FEED_SETTING: self.feed_base})
         self.assertEqual(result.returncode, 0, result.stderr)
-        html = (destination / "index.html").read_text(encoding="utf-8")
+        html = result.page("")
         self.assertIn(FIXTURE_TITLE, html)
 
     def test_unset_setting_uses_live_address(self):
         # The allow-list blocks the live address, so the build fails before any
         # network call. The error names the live address, which proves the default.
-        result, _ = self._build()
+        result = self._build()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"Odysee fetch error for channel {HANDLE}", result.stderr)
         self.assertIn(LIVE_FEED_BASE % HANDLE, result.stderr)
 
     def test_missing_site_setting_fails_build_and_names_setting(self):
-        # Drop the site setting from a copy of the site. The environment setting is unset by build_site.
-        site = copy_site()
-        self.addCleanup(shutil.rmtree, site, True)
-        config = site / "hugo.toml"
+        # Drop the site setting from a copy of the site.
+        # Every isolated build unsets the environment setting.
+        site = self.enterContext(IsolatedSite())
+        config = site.path / "hugo.toml"
         lines = config.read_text(encoding="utf-8").splitlines(keepends=True)
         kept = [line for line in lines if not line.lstrip().startswith("feedBase")]
         self.assertEqual(len(lines) - len(kept), 1, "hugo.toml must hold exactly one feedBase line")
         config.write_text("".join(kept), encoding="utf-8")
-        result, _ = self.build_in_new_work_dir(feed_test_config(), site=site)
+        result = site.build(feed_test_config())
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("params.odysee.feedBase", result.stderr)
 
     def test_second_config_file_sets_feed_address(self):
-        result, destination = self._build(feed_base=self.feed_base)
+        result = self._build(feed_base=self.feed_base)
         self.assertEqual(result.returncode, 0, result.stderr)
-        html = (destination / "index.html").read_text(encoding="utf-8")
+        html = result.page("")
         self.assertIn(FIXTURE_TITLE, html)
 
 
@@ -101,29 +97,25 @@ class TestFeedSourceChangeKeepsCache(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server_a = start_server(_feed_handler("Source A item"))
+        cls.addClassCleanup(stop_server, cls.server_a)
         cls.server_b = start_server(_feed_handler("Source B item"))
-        cls.site = copy_site()
+        cls.addClassCleanup(stop_server, cls.server_b)
 
-    @classmethod
-    def tearDownClass(cls):
-        stop_server(cls.server_a)
-        stop_server(cls.server_b)
-        shutil.rmtree(cls.site, ignore_errors=True)
+    def setUp(self) -> None:
+        self.site = self.enterContext(IsolatedSite())
 
     @staticmethod
     def _base(server):
         return f"http://127.0.0.1:{server.server_address[1]}/rss/%s"
 
     def _build_twice(self, build_for):
-        """Build with source A, then with source B, in the same work folder (same cache)."""
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
+        """Build with source A, then with source B, with the same cache."""
         pages = []
         for server in (self.server_a, self.server_b):
             config_text, env_extra = build_for(self._base(server))
-            result, destination = build_site(self.site, work, config_text, env_extra)
+            result = self.site.build(config_text, env_extra, shared_cache=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            pages.append((destination / "index.html").read_text(encoding="utf-8"))
+            pages.append(result.page(""))
         return pages
 
     def test_changed_build_setting_shows_new_source(self):
