@@ -120,16 +120,21 @@ class BuildResult:
     def page(self, site_path: str) -> str:
         """Text of the rendered page at site_path. The empty path is the homepage."""
         return (self.destination / site_path.strip("/") / "index.html").read_text(
-            encoding="utf-8"
+            encoding="utf-8",
         )
 
 
 class IsolatedSite:
-    """An isolated copy of the site for build tests. The real content and output folders are never touched.
+    """An isolated copy of the site for build tests.
 
-    pages maps a site path (for example "recommendations/sample") to the text of its index.md, or to a Page.
-    content names real content to include, relative to the content folder (for example "tags").
-    tooling adds the package manifest, the scripts and a node_modules link, for runs of the fast checks runner.
+    The real content and output folders are never touched.
+
+    pages maps a site path (for example "recommendations/sample") to the text
+    of its index.md, or to a Page.
+    content names real content to include, relative to the content folder
+    (for example "tags").
+    tooling adds the package manifest, the scripts and a node_modules link,
+    for runs of the fast checks runner.
     Use as a context manager, or call close() when done.
     """
 
@@ -176,7 +181,10 @@ class IsolatedSite:
         shutil.rmtree(self.root, ignore_errors=True)
 
     def stage(self, pages: Mapping[str, str | Page]) -> None:
-        """Write each fixture page into the site copy. A page at the same site path is replaced with its bundle files."""
+        """Write each fixture page into the site copy.
+
+        A page at the same site path is replaced, with its bundle files.
+        """
         for site_path, entry in pages.items():
             page = Page(entry) if isinstance(entry, str) else entry
             page_dir = self.path / "content" / site_path.strip("/")
@@ -198,9 +206,10 @@ class IsolatedSite:
         *,
         shared_cache: bool = False,
     ) -> BuildResult:
-        """Build the site copy into a new output folder. Returns a BuildResult, also for a failed build.
+        """Build the site copy into a new output folder.
 
-        Each build has a new Hugo cache. Builds with shared_cache use one cache for this site.
+        Returns a BuildResult, also for a failed build. Each build has a new
+        Hugo cache. Builds with shared_cache use one cache for this site.
         """
         self._builds += 1
         work = self.root / f"work-{self._builds}"
@@ -210,7 +219,7 @@ class IsolatedSite:
         # The feed address setting of the caller's shell must not reach a test build.
         env = {key: value for key, value in os.environ.items() if key != FEED_SETTING}
         env["HUGO_CACHEDIR"] = str(
-            self.root / "shared-cache" if shared_cache else work / "cache"
+            self.root / "shared-cache" if shared_cache else work / "cache",
         )
         env.update(env_extra or {})
         destination = work / "public"

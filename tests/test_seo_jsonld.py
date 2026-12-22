@@ -41,10 +41,13 @@ JsonLd = TypedDict("JsonLd", {"@context": str, "@graph": list[Article]}, total=F
 
 
 def _key_pages(pages: dict[str, list[str]]) -> dict[str, str]:
-    """One fixture page per slug. Each value is a list of review date lines, in listing order."""
+    """One fixture page per slug.
+
+    Each value is a list of review date lines, in listing order.
+    """
     return {
         f"{KEYS}/{slug}": KEYS_PAGE.format(
-            lines="".join(f"{line}\n" for line in review_lines)
+            lines="".join(f"{line}\n" for line in review_lines),
         )
         for slug, review_lines in pages.items()
     }
@@ -61,7 +64,7 @@ def _extract_meta_content(rendered: str, attr: str, value: str) -> str | None:
 
 
 def _json_ld(rendered: str) -> JsonLd | None:
-    """The JSON-LD data of a rendered page, or None if the page has no JSON-LD script."""
+    """The JSON-LD data of a rendered page, or None if the page has none."""
     match = re.search(
         r'<script type=["\']?application/ld\+json["\']?>(.*?)</script>',
         rendered,
@@ -76,7 +79,7 @@ class TestSeoJsonLd(unittest.TestCase):
         pages: Mapping[str, str | Page] | None = None,
         content: tuple[str, ...] = (),
     ) -> BuildResult:
-        """Build an isolated site copy that holds only the given fixture pages and real content."""
+        """Build an isolated site copy with only the given pages and real content."""
         self.site = self.enterContext(IsolatedSite(pages=pages, content=content))
         return self.site.build(extra_args=MINIFY)
 
@@ -106,7 +109,7 @@ class TestSeoJsonLd(unittest.TestCase):
         assert re.search(r"^\d{4}-\d{2}-\d{2}$", article["dateModified"])
 
     def test_isolated_build_holds_only_named_content(self) -> None:
-        """Verify an SEO build renders the named real page and no other real recommendation."""
+        """Verify an SEO build renders the named real page and no other real one."""
         result = self._build(content=("recommendations/bitwarden",))
         assert result.returncode == 0, result.stderr
         section = result.destination / "recommendations"
@@ -116,19 +119,21 @@ class TestSeoJsonLd(unittest.TestCase):
 
     def test_hugo_rendering_datemodified_precedence(self) -> None:
         """Verify Hugo template renders Article JSON-LD dateModified reflecting max(lastReviewed, lastmod)."""
-        # Case 1: lastReviewed is newer than lastmod -> dateModified should be lastReviewed
+        # Case 1: lastReviewed is newer than lastmod -> dateModified is lastReviewed
         result = self._build({SAMPLE: SAMPLE_PAGE.format(lastmod="2025-06-01")})
         assert result.returncode == 0, result.stderr
         assert self._article(result.page(SAMPLE))["dateModified"] == "2026-08-01", (
             "dateModified should use lastReviewed when it is newer than lastmod"
         )
 
-        # Case 2: lastmod is newer than lastReviewed -> dateModified should be lastmod (avoids backdating)
+        # Case 2: lastmod is newer than lastReviewed -> dateModified is lastmod
+        # (avoids backdating)
         self.site.stage({SAMPLE: SAMPLE_PAGE.format(lastmod="2026-09-01")})
         result = self.site.build(extra_args=MINIFY)
         assert result.returncode == 0, result.stderr
         assert self._article(result.page(SAMPLE))["dateModified"] == "2026-09-01", (
-            "dateModified should use lastmod when it is newer than lastReviewed (avoiding backdating)"
+            "dateModified should use lastmod when it is newer than lastReviewed "
+            "(avoiding backdating)"
         )
 
     def test_review_date_spellings_give_one_value(self) -> None:
@@ -144,8 +149,8 @@ class TestSeoJsonLd(unittest.TestCase):
                 {
                     f"spell-{name}": [f"{key}: 2026-08-01"]
                     for name, key in spellings.items()
-                }
-            )
+                },
+            ),
         )
         assert result.returncode == 0, result.stderr
         for name in spellings:
@@ -178,9 +183,9 @@ class TestSeoJsonLd(unittest.TestCase):
                     "invalid-winner": [
                         "lastReviewed: 2026-02-31",
                         "lastreviewed: 2026-02-10",
-                    ]
-                }
-            )
+                    ],
+                },
+            ),
         )
         assert result.returncode != 0
         assert (
@@ -188,9 +193,7 @@ class TestSeoJsonLd(unittest.TestCase):
             in result.stdout + result.stderr
         )
 
-    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(
-        self,
-    ) -> None:
+    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(self):
         """Verify the SEO output emits the calendar date of a review date with a time part. This pins the current SEO partial; the watchdog and the lint reject the time part."""
         value = case_by_id("invalid-time-part-with-zone")["dates"][0]["value"]
         result = self._build(_key_pages({"time-part": [f"lastReviewed: {value}"]}))
@@ -233,7 +236,7 @@ class TestSeoJsonLd(unittest.TestCase):
             ),
         }
         result = self._build(
-            {f"{KEYS}/{slug}": md_text for slug, (md_text, _) in cases.items()}
+            {f"{KEYS}/{slug}": md_text for slug, (md_text, _) in cases.items()},
         )
         assert result.returncode == 0, result.stderr
         for slug, (_, expected) in cases.items():
@@ -253,7 +256,7 @@ class TestSeoJsonLd(unittest.TestCase):
                     assert len(ld_desc) > 0
 
     def test_og_image_prefers_logo_in_page_bundle(self) -> None:
-        """Verify og:image prefers logo.* over alphabetically earlier bundle images and falls back to default."""
+        """Verify og:image prefers logo.*, then the first image, then the default."""
         cases = {
             "with-logo": (["a-banner.png", "logo.png"], "logo.png"),
             "without-logo": (["a-banner.png", "z-second.png"], "a-banner.png"),
@@ -271,7 +274,9 @@ class TestSeoJsonLd(unittest.TestCase):
         for slug, (_, expected_suffix) in cases.items():
             with self.subTest(case=slug):
                 og_img = _extract_meta_content(
-                    result.page(f"{KEYS}/{slug}"), "property", "og:image"
+                    result.page(f"{KEYS}/{slug}"),
+                    "property",
+                    "og:image",
                 )
                 if og_img is None:
                     self.fail(f"Missing og:image in {slug}")

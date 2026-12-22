@@ -49,7 +49,7 @@ class TestSiteCopyContents(unittest.TestCase):
 
 class TestBuiltSiteOutput(unittest.TestCase):
     def _build_site_copy(self, pages=None):
-        """Build an isolated site copy with the given fixture pages and return the build result."""
+        """Build an isolated site copy with the given pages; return the result."""
         result = self.enterContext(hugo_site.IsolatedSite(pages=pages)).build()
         assert result.returncode == 0, f"hugo failed: {result.stderr}"
         return result
@@ -133,14 +133,20 @@ class TestBuiltSiteOutput(unittest.TestCase):
         )
 
 
-PROBE_PAGE = "---\ntitle: Probe Page\ndate: 2025-01-01\ndescription: Probe fixture\n---\nProbe body text\n"
-IMPOSSIBLE_DATE_PAGE = "---\ntitle: Bad Date\ndate: 2025-01-01\nlastReviewed: 2026-02-31\ndescription: Probe fixture\n---\nBody\n"
+PROBE_PAGE = (
+    "---\ntitle: Probe Page\ndate: 2025-01-01\n"
+    "description: Probe fixture\n---\nProbe body text\n"
+)
+IMPOSSIBLE_DATE_PAGE = (
+    "---\ntitle: Bad Date\ndate: 2025-01-01\nlastReviewed: 2026-02-31\n"
+    "description: Probe fixture\n---\nBody\n"
+)
 
 
 class TestIsolatedSite(unittest.TestCase):
     def test_one_call_builds_staged_page_in_isolated_copy(self) -> None:
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_probe": PROBE_PAGE}
+            pages={"recommendations/_probe": PROBE_PAGE},
         ) as site:
             result = site.build()
             assert result.returncode == 0, result.stderr
@@ -178,9 +184,11 @@ class TestIsolatedSite(unittest.TestCase):
             made.append(real_mkdtemp())
             return made[-1]
 
-        with mock.patch.object(hugo_site.tempfile, "mkdtemp", recording_mkdtemp):
-            with pytest.raises(FileNotFoundError):
-                hugo_site.IsolatedSite(content=("recommendations/_no_such_page",))
+        with (
+            mock.patch.object(hugo_site.tempfile, "mkdtemp", recording_mkdtemp),
+            pytest.raises(FileNotFoundError),
+        ):
+            hugo_site.IsolatedSite(content=("recommendations/_no_such_page",))
         assert len(made) == 1
         assert not pathlib.Path(made[0]).exists()
 
@@ -188,49 +196,48 @@ class TestIsolatedSite(unittest.TestCase):
         self,
     ) -> None:
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_probe": PROBE_PAGE}
+            pages={"recommendations/_probe": PROBE_PAGE},
         ) as passed:
             result = passed.build()
             assert result.destination.is_dir()
         assert not passed.root.exists()
         assert not result.destination.exists()
 
-        with pytest.raises(ZeroDivisionError):
-            with hugo_site.IsolatedSite() as failed:
-                failed.build()
-                1 / 0
+        with pytest.raises(ZeroDivisionError), hugo_site.IsolatedSite() as failed:
+            raise ZeroDivisionError
         assert not failed.root.exists()
 
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_bad": IMPOSSIBLE_DATE_PAGE}
+            pages={"recommendations/_bad": IMPOSSIBLE_DATE_PAGE},
         ) as broken:
             assert broken.build().returncode != 0
         assert not broken.root.exists()
 
     def test_rendered_page_is_read_by_site_path(self) -> None:
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_probe": PROBE_PAGE}
+            pages={"recommendations/_probe": PROBE_PAGE},
         ) as site:
             result = site.build()
             assert "Probe body text" in result.page("recommendations/_probe")
             assert result.page("/recommendations/_probe/") == result.page(
-                "recommendations/_probe"
+                "recommendations/_probe",
             )
             assert "Latest privacy tools" in result.page("")
             assert "Latest privacy tools" not in result.page("recommendations/_probe")
 
     def test_second_build_on_same_copy_shows_changed_pages(self) -> None:
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_probe": PROBE_PAGE}
+            pages={"recommendations/_probe": PROBE_PAGE},
         ) as site:
             first = site.build()
             site.stage(
                 {
                     "recommendations/_probe": PROBE_PAGE.replace(
-                        "Probe body text", "Changed body text"
+                        "Probe body text",
+                        "Changed body text",
                     ),
                     "recommendations/_second": PROBE_PAGE,
-                }
+                },
             )
             second = site.build()
             assert second.returncode == 0, second.stderr
@@ -241,7 +248,7 @@ class TestIsolatedSite(unittest.TestCase):
 
     def test_failed_build_returns_exit_code_and_error_text(self) -> None:
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_bad": IMPOSSIBLE_DATE_PAGE}
+            pages={"recommendations/_bad": IMPOSSIBLE_DATE_PAGE},
         ) as site:
             result = site.build()
         assert result.returncode != 0
@@ -261,7 +268,7 @@ class TestIsolatedSite(unittest.TestCase):
     def test_staged_page_replaces_the_old_bundle_files(self) -> None:
         with_logo = hugo_site.Page(PROBE_PAGE, files={"logo.png": hugo_site.TINY_PNG})
         with hugo_site.IsolatedSite(
-            pages={"recommendations/_probe": with_logo}
+            pages={"recommendations/_probe": with_logo},
         ) as site:
             site.stage({"recommendations/_probe": PROBE_PAGE})
             result = site.build()
