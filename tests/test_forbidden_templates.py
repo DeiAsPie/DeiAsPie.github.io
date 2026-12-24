@@ -1,3 +1,4 @@
+import contextlib
 import pathlib
 import unittest
 
@@ -22,11 +23,10 @@ class TestForbiddenTemplatePatterns(unittest.TestCase):
         for base in INCLUDE_DIRS:
             for glob in FILE_GLOBS:
                 for path in base.glob(glob):
-                    try:
+                    text = ""
+                    # skip unreadable files
+                    with contextlib.suppress(OSError, UnicodeDecodeError):
                         text = path.read_text(encoding="utf-8")
-                    except (OSError, UnicodeDecodeError):
-                        # skip unreadable files
-                        continue
                     for i, line in enumerate(text.splitlines(), start=1):
                         matches.extend(
                             (str(path.relative_to(ROOT)), i, line.strip(), pat)
