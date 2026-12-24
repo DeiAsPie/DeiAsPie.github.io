@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-from collections.abc import Callable, Iterator, Sequence, Set as AbstractSet
-from dataclasses import dataclass
+# Copyright (c) 2026 DeiAsPie
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 
 # Default configuration
 CONTENT_DIR = "content/recommendations"
@@ -17,10 +19,18 @@ CSS_FILE = "assets/css/main.css"
 IMAGE_EXTS = frozenset({".avif", ".gif", ".jpg", ".jpeg", ".png", ".svg", ".webp"})
 
 # Classes added by JS or Hugo internals that might not be in stats
-WHITELIST = frozenset({
-    "dark", "ui-ready", "js-focused", "prose", "card",
-    "is-active", "has-submenu", "visually-hidden",
-})
+WHITELIST = frozenset(
+    {
+        "dark",
+        "ui-ready",
+        "js-focused",
+        "prose",
+        "card",
+        "is-active",
+        "has-submenu",
+        "visually-hidden",
+    },
+)
 
 PathLike = str | os.PathLike[str]
 
@@ -63,19 +73,32 @@ def run_build(runner: Callable[..., object] | None = None) -> None:
             sys.stderr.write(e.stderr.decode(errors="replace"))
         sys.exit(1)
 
+
+def _join(root: str, name: str) -> str:
+    """Join like os.path.join, so a printed path keeps the spelling of the root."""
+    separator = "" if not root or root.endswith(os.sep) else os.sep
+    return f"{root}{separator}{name}"
+
+
+def _extension(name: str) -> str:
+    """The lower-case extension; a name made of leading dots and one word has none."""
+    return pathlib.PurePath(name.lstrip(".")).suffix.lower()
+
+
 def get_used_classes(stats_file: PathLike = STATS_FILE) -> set[str]:
     """Extracts used classes from hugo_stats.json."""
     stats_path = pathlib.Path(stats_file)
     if not stats_path.exists():
         # Without the stats file every class looks unused, which would report
         # the whole stylesheet as dead rather than admit the input is missing.
-        print(f"{stats_file} not found. Run 'npm run build' first.", file=sys.stderr)
+        sys.stderr.write(f"{stats_file} not found. Run 'npm run build' first.\n")
         sys.exit(2)
 
-    with open(stats_path) as f:
+    with pathlib.Path(stats_path).open(encoding="utf-8") as f:
         data = json.load(f)
 
     return set(data.get("htmlElements", {}).get("classes", []))
+
 
 def audit_css(
     used_classes: set[str],
@@ -87,8 +110,7 @@ def audit_css(
     if not css_path.exists():
         return 0
 
-    with open(css_path) as f:
-        content = f.read()
+    content = pathlib.Path(css_path).read_text(encoding="utf-8")
 
     # Comments, url() targets, and quoted strings hold file extensions
     # (main.js, index.html) and content values that look like selectors.
@@ -97,7 +119,9 @@ def audit_css(
     # — that are not selectors. The selector functions are excluded because
     # :not(.foo) and :is(.a, .b) really do contain class names.
     selectors = re.sub(
-        r"(?<![\w-])(?!(?:not|is|where|has)\()[a-zA-Z-]+\([^()]*\)", " ", selectors
+        r"(?<![\w-])(?!(?:not|is|where|has)\()[a-zA-Z-]+\([^()]*\)",
+        " ",
+        selectors,
     )
     selectors = re.sub(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'", " ", selectors)
 
@@ -105,41 +129,44 @@ def audit_css(
     # fractions such as 1.125rem without needing a lookbehind. A lookbehind
     # here would also reject the second class of a chained `.card.active`.
     found_definitions = re.findall(
-        r"\.(-?[_a-zA-Z][\w-]*)(?=[\s,{:.>+~\[)]|$)", selectors
+        r"\.(-?[_a-zA-Z][\w-]*)(?=[\s,{:.>+~\[)]|$)",
+        selectors,
     )
 
-    unused = []
-    for cls in set(found_definitions):
-        if cls not in used_classes and cls not in whitelist:
-            unused.append(cls)
+    unused = [
+        cls
+        for cls in set(found_definitions)
+        if cls not in used_classes and cls not in whitelist
+    ]
 
     for cls in sorted(unused):
-        print(f"unused CSS class: {cls}")
+        sys.stdout.write(f"unused CSS class: {cls}\n")
 
     return len(unused)
 
+
 def audit_leaf_bundles(
+    *,
     fix: bool = False,
     content_dir: PathLike = CONTENT_DIR,
     image_exts: AbstractSet[str] = IMAGE_EXTS,
 ) -> int:
     """Checks Leaf Bundles for unreferenced images."""
     content_root = str(content_dir)
-    if not os.path.isdir(content_root):
+    if not pathlib.Path(content_root).is_dir():
         # os.walk on a missing directory yields nothing, which would report a
         # clean tree rather than admit it never looked at one.
-        print(f"{content_dir} not found.", file=sys.stderr)
+        sys.stderr.write(f"{content_dir} not found.\n")
         sys.exit(2)
 
     total_orphans = 0
 
     for root, _dirs, files in os.walk(content_root):
         if "index.md" in files:
-            index_path = os.path.join(root, "index.md")
-            with open(index_path, encoding="utf-8") as f:
-                content = f.read()
+            index_path = _join(root, "index.md")
+            content = pathlib.Path(index_path).read_text(encoding="utf-8")
 
-            bundle_images = [f for f in files if os.path.splitext(f)[1].lower() in image_exts]
+            bundle_images = [f for f in files if _extension(f) in image_exts]
 
             for img in bundle_images:
                 # Is it a standard 'logo.*' used by the responsive-image partial?
@@ -149,30 +176,32 @@ def audit_leaf_bundles(
                 # Check for other images used in the bundle (e.g. course images)
                 # Courses often use the filename directly in frontmatter or layout
                 if not re.search(re.escape(img), content):
-                    # Special check: some bundles use the folder name as the image filename (legacy)
-                    # or the image is pulled in automatically by a layout (e.g. courses)
+                    # Special check: some bundles use the folder name as the image
+                    # filename (legacy), or a layout pulls the image in
+                    # automatically, as the courses layout does.
                     if "courses" in root:
                         continue
 
-                    img_path = os.path.join(root, img)
+                    img_path = _join(root, img)
                     total_orphans += 1
                     if fix:
-                        os.remove(img_path)
-                        print(f"removed orphan image: {img_path}")
+                        pathlib.Path(img_path).unlink()
+                        sys.stdout.write(f"removed orphan image: {img_path}\n")
                     else:
-                        print(f"orphan bundle image: {img_path}")
+                        sys.stdout.write(f"orphan bundle image: {img_path}\n")
 
     return total_orphans
+
 
 def _iter_files(search_dirs: Sequence[PathLike]) -> Iterator[str]:
     """Yields file paths under existing search directories."""
     for search_dir in search_dirs:
         search_root = str(search_dir)
-        if not os.path.isdir(search_root):
+        if not pathlib.Path(search_root).is_dir():
             continue
         for root, _dirs, files in os.walk(search_root):
             for filename in files:
-                yield os.path.join(root, filename)
+                yield _join(root, filename)
 
 
 def audit_static_images(
@@ -182,12 +211,13 @@ def audit_static_images(
 ) -> int:
     """Checks static images for project-wide reachability in a single pass."""
     static_root = str(static_dir)
-    if not os.path.isdir(static_root):
+    if not pathlib.Path(static_root).is_dir():
         return 0
 
     static_images = [
-        f for f in os.listdir(static_root)
-        if os.path.splitext(f)[1].lower() in image_exts
+        entry.name
+        for entry in pathlib.Path(static_root).iterdir()
+        if _extension(entry.name) in image_exts
     ]
     if not static_images:
         return 0
@@ -195,17 +225,16 @@ def audit_static_images(
     remaining = set(static_images)
     for file_path in _iter_files(search_dirs):
         try:
-            with open(file_path, encoding="utf-8", errors="replace") as f:
-                text = f.read()
+            text = pathlib.Path(file_path).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         remaining -= {img for img in remaining if img in text}
         if not remaining:
             break
 
-    orphans = sorted(os.path.join(static_root, img) for img in remaining)
+    orphans = sorted(_join(static_root, img) for img in remaining)
     for path in orphans:
-        print(f"orphan static image: {path}")
+        sys.stdout.write(f"orphan static image: {path}\n")
 
     return len(orphans)
 
@@ -224,7 +253,9 @@ def run_audit(
     used = get_used_classes(cfg.stats_file)
     css_count = audit_css(used, css_file=cfg.css_file, whitelist=cfg.whitelist)
     bundle_count = audit_leaf_bundles(
-        fix=fix, content_dir=cfg.content_dir, image_exts=cfg.image_exts
+        fix=fix,
+        content_dir=cfg.content_dir,
+        image_exts=cfg.image_exts,
     )
     static_count = audit_static_images(
         static_dir=cfg.static_dir,

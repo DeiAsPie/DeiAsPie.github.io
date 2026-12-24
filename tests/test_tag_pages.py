@@ -1,6 +1,8 @@
 import pathlib
 import re
 import unittest
+from collections.abc import Mapping, Sequence
+from typing import override
 
 from hugo_site import ROOT, BuildResult, IsolatedSite
 
@@ -29,7 +31,7 @@ def _build(site: IsolatedSite) -> pathlib.Path:
     return result.destination
 
 
-def _tag_articles(articles):
+def _tag_articles(articles: Mapping[str, Sequence[str]]) -> dict[str, str]:
     """Fixture pages for the given {slug: tags} articles."""
     pages = {}
     for slug, tags in articles.items():
@@ -41,85 +43,91 @@ def _tag_articles(articles):
     return pages
 
 
-def _article_html(site, slug):
+def _article_html(site: pathlib.Path, slug: str) -> str:
     path = site / "recommendations" / "_test_tag_pages" / slug / "index.html"
     return path.read_text(encoding="utf-8")
 
 
-def _tag_link_count(html, tag):
+def _tag_link_count(html: str, tag: str) -> int:
     return len(re.findall(rf'<a [^>]*href="?/tags/{tag}/', html))
 
 
 class TestTagPages(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
+    @override
+    def setUpClass(cls) -> None:
         pages = _tag_articles(ARTICLES)
         site = cls.enterClassContext(IsolatedSite(pages=pages, content=("tags",)))
         cls.before = _build(site)
         site.stage(_tag_articles(SECOND_PAIR_ARTICLE))
         cls.after = _build(site)
 
-    def test_live_recommendations_directory_is_untouched(self):
-        """Isolated tag-page builds never create fixtures in the live recommendations directory."""
-        self.assertFalse((ROOT / "content" / "recommendations" / "_test_tag_pages").exists())
+    def test_live_recommendations_directory_is_untouched(self) -> None:
+        """Isolated tag-page builds leave the live recommendations directory alone.
 
-    def test_single_use_tag_has_no_page_and_is_a_plain_label(self):
+        They never create fixtures in it.
+        """
+        assert not (ROOT / "content" / "recommendations" / "_test_tag_pages").exists()
+
+    def test_single_use_tag_has_no_page_and_is_a_plain_label(self) -> None:
         """A tag on one article has no page, no link, and no index entry."""
-        self.assertFalse((self.before / "tags" / "probe-solo").exists())
+        assert not (self.before / "tags" / "probe-solo").exists()
         html = _article_html(self.before, "a")
-        self.assertIn("#probe-solo", html)
-        self.assertEqual(_tag_link_count(html, "probe-solo"), 0)
+        assert "#probe-solo" in html
+        assert _tag_link_count(html, "probe-solo") == 0
         tags_index = (self.before / "tags" / "index.html").read_text(encoding="utf-8")
-        self.assertNotIn("probe-solo", tags_index)
+        assert "probe-solo" not in tags_index
         sitemap = (self.before / "sitemap.xml").read_text(encoding="utf-8")
-        self.assertNotIn("/tags/probe-solo/", sitemap)
+        assert "/tags/probe-solo/" not in sitemap
 
-    def test_second_article_turns_the_tag_into_a_page(self):
+    def test_second_article_turns_the_tag_into_a_page(self) -> None:
         """Once a second article has the tag, it is a link, a page, and indexed."""
-        self.assertFalse((self.before / "tags" / "probe-pair").exists())
-        self.assertTrue((self.after / "tags" / "probe-pair" / "index.html").exists())
+        assert not (self.before / "tags" / "probe-pair").exists()
+        assert (self.after / "tags" / "probe-pair" / "index.html").exists()
         for slug in ("a", "d"):
             with self.subTest(slug=slug):
-                self.assertEqual(
-                    _tag_link_count(_article_html(self.after, slug), "probe-pair"), 1
+                assert (
+                    _tag_link_count(_article_html(self.after, slug), "probe-pair") == 1
                 )
         tags_index = (self.after / "tags" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("/tags/probe-pair/", tags_index)
+        assert "/tags/probe-pair/" in tags_index
         sitemap = (self.after / "sitemap.xml").read_text(encoding="utf-8")
-        self.assertIn("/tags/probe-pair/", sitemap)
+        assert "/tags/probe-pair/" in sitemap
 
-    def test_tag_on_three_articles_is_unchanged(self):
+    def test_tag_on_three_articles_is_unchanged(self) -> None:
         """The two-article rule does not touch a tag that already has a page."""
-        self.assertTrue((self.before / "tags" / "probe-triple" / "index.html").exists())
+        assert (self.before / "tags" / "probe-triple" / "index.html").exists()
         for slug in ("a", "b", "c"):
             with self.subTest(slug=slug):
-                self.assertEqual(
-                    _tag_link_count(_article_html(self.before, slug), "probe-triple"), 1
+                assert (
+                    _tag_link_count(_article_html(self.before, slug), "probe-triple")
+                    == 1
                 )
 
-    def test_tag_counts_ignore_letter_case(self):
+    def test_tag_counts_ignore_letter_case(self) -> None:
         """Probe-Case and probe-case are one tag, so both articles link to its page."""
-        self.assertTrue((self.before / "tags" / "probe-case" / "index.html").exists())
+        assert (self.before / "tags" / "probe-case" / "index.html").exists()
         for slug in ("a", "b"):
             with self.subTest(slug=slug):
-                self.assertEqual(
-                    _tag_link_count(_article_html(self.before, slug), "probe-case"), 1
+                assert (
+                    _tag_link_count(_article_html(self.before, slug), "probe-case") == 1
                 )
 
 
 class TestAllSingleUseTags(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
+    @override
+    def setUpClass(cls) -> None:
         pages = _tag_articles({"a": ["solo-one"], "b": ["solo-two"]})
         site = cls.enterClassContext(IsolatedSite(pages=pages, content=("tags",)))
         cls.site = _build(site)
 
-    def test_tags_index_renders_empty_state(self):
+    def test_tags_index_renders_empty_state(self) -> None:
         """Every tag single-use: /tags/ still exists for the menu link and is empty."""
-        self.assertFalse((self.site / "tags" / "solo-one").exists())
+        assert not (self.site / "tags" / "solo-one").exists()
         tags_index = (self.site / "tags" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("No terms yet.", tags_index)
-        self.assertNotIn("/tags/solo-one/", tags_index)
+        assert "No terms yet." in tags_index
+        assert "/tags/solo-one/" not in tags_index
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 DeiAsPie
 """
 check_stale_reviews.py
 Scans recommendation page bundles under content/recommendations/ to identify
@@ -7,10 +8,12 @@ Evaluates 'lastReviewed' from front matter, falling back to 'date'.
 """
 
 import argparse
-import datetime
+import datetime as dt
 import json
+import operator
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -50,23 +53,31 @@ class ReviewEntry(TypedDict):
 
 @dataclass(frozen=True)
 class ScanResult:
-    """What a scan finds: one entry per dated page, and every invalid review date (also on pages left out)."""
+    """
+    What a scan finds: one entry per dated page, and every invalid review date
+    (also on pages left out).
+    """
 
     entries: list[ReviewEntry]
     invalid_dates: list[InvalidDate]
 
 
-def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, str]], str | None]:
+def parse_frontmatter_dates(
+    file_path: pathlib.Path,
+) -> tuple[list[tuple[str, str]], str | None]:
     """
-    Extracts ([(key, value), ...] review dates in listing order, publish_date) from front matter.
-    A review date value is the whole value, minus a YAML comment, so extra text makes it invalid.
-    The publish date value is the first YYYY-MM-DD found. The review date key is read in any letter case.
+    Extracts ([(key, value), ...] review dates in listing order, publish_date) from
+    front matter.
+    A review date value is the whole value, minus a YAML comment, so extra text makes
+    it invalid.
+    The publish date value is the first YYYY-MM-DD found. The review date key is read
+    in any letter case.
     An unreadable file, or a file with no front matter, gives ([], None).
     """
     try:
         text = file_path.read_text(encoding="utf-8")
-    except Exception as exc:
-        print(f"Warning: failed to read {file_path}: {exc}", file=sys.stderr)
+    except (OSError, UnicodeDecodeError) as exc:
+        sys.stderr.write(f"Warning: failed to read {file_path}: {exc}\n")
         return [], None
 
     lines = text.splitlines()
@@ -74,7 +85,7 @@ def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, st
         return [], None
 
     review_dates: list[tuple[str, str]] = []
-    publish_date = None
+    publish_date: str | None = None
 
     for line in lines[1:]:
         stripped = line.strip()
@@ -90,14 +101,15 @@ def parse_frontmatter_dates(file_path: pathlib.Path) -> tuple[list[tuple[str, st
             val = rest.strip().strip("\"'")
             m = DATE_PATTERN.search(val)
             if m:
-                publish_date = m.group(1)
+                publish_date = m.group()
 
     return review_dates, publish_date
 
 
-def pick_last_reviewed(review_dates):
+def pick_last_reviewed(review_dates: Sequence[tuple[str, str]]) -> str | None:
     """
-    The canonical lastReviewed value wins when the page has more than one review date key.
+    The canonical lastReviewed value wins when the page has more than one review date
+    key.
     Without that key, the last listed value is used.
     """
     # Backstop only: the content lint rejects a page with two spellings of the key
@@ -109,12 +121,12 @@ def pick_last_reviewed(review_dates):
     return review_dates[-1][1] if review_dates else None
 
 
-def parse_calendar_date(value: str) -> datetime.date | None:
+def parse_calendar_date(value: str) -> dt.date | None:
     """The date for a value that is a whole YYYY-MM-DD calendar date, otherwise None."""
     if not CALENDAR_DATE_PATTERN.fullmatch(value):
         return None
     try:
-        return datetime.date.fromisoformat(value)
+        return dt.date.fromisoformat(value)
     except ValueError:
         return None
 
@@ -128,12 +140,13 @@ def display_path(file_path: pathlib.Path) -> str:
 
 def scan_recommendations(
     rec_dir: pathlib.Path,
-    current_date: datetime.date,
+    current_date: dt.date,
     threshold_days: int = 90,
 ) -> ScanResult:
     """
     Scans rec_dir for index.md files and identifies stale reviews.
-    Each invalid review date is listed in invalid_dates, also for pages that the scan then leaves out.
+    Each invalid review date is listed in invalid_dates, also for pages that the scan
+    then leaves out.
     """
     results: list[ReviewEntry] = []
     invalid_dates: list[InvalidDate] = []
@@ -144,42 +157,62 @@ def scan_recommendations(
         review_dates, publish_date = parse_frontmatter_dates(file_path)
         for key, value in review_dates:
             if parse_calendar_date(value) is None:
-                print(f"Warning: invalid date '{value}' for key '{key}' in {file_path}", file=sys.stderr)
-                invalid_dates.append({"file": display_path(file_path), "key": key, "value": value})
+                sys.stderr.write(
+                    f"Warning: invalid date '{value}' for key '{key}' in {file_path}\n",
+                )
+                invalid_dates.append(
+                    {"file": display_path(file_path), "key": key, "value": value},
+                )
 
         last_reviewed = pick_last_reviewed(review_dates)
-        source_field = "lastReviewed" if last_reviewed else ("date" if publish_date else None)
-        effective_date_str = last_reviewed or publish_date
+        # Both values are None or non-empty.
+        source_field = "date" if publish_date is not None else None
+        effective_date_str = publish_date
+        if last_reviewed is not None:
+            source_field = "lastReviewed"
+            effective_date_str = last_reviewed
 
-        if not effective_date_str:
+        if effective_date_str is None:
             continue
 
         effective_date = parse_calendar_date(effective_date_str)
         if effective_date is None:
-            # An invalid lastReviewed was warned above. Fall back to a valid publish date.
-            publish_parsed = parse_calendar_date(publish_date) if publish_date else None
-            if source_field == "lastReviewed" and publish_date and publish_parsed is not None:
+            # An invalid lastReviewed was warned above.
+            # Fall back to a valid publish date.
+            publish_parsed = (
+                parse_calendar_date(publish_date) if publish_date is not None else None
+            )
+            if (
+                source_field == "lastReviewed"
+                and publish_date is not None
+                and publish_parsed is not None
+            ):
                 effective_date = publish_parsed
                 source_field = "date"
                 effective_date_str = publish_date
             else:
                 if source_field == "date":
-                    print(f"Warning: invalid date '{effective_date_str}' in {file_path}", file=sys.stderr)
+                    sys.stderr.write(
+                        f"Warning: invalid date '{effective_date_str}' "
+                        f"in {file_path}\n",
+                    )
                 continue
 
         days_elapsed = (current_date - effective_date).days
         is_overdue = days_elapsed > threshold_days
 
-        results.append({
-            "slug": slug,
-            "file": display_path(file_path),
-            "last_reviewed": last_reviewed,
-            "date": publish_date,
-            "effective_date": effective_date_str,
-            "source_field": source_field,
-            "days_elapsed": days_elapsed,
-            "is_overdue": is_overdue,
-        })
+        results.append(
+            {
+                "slug": slug,
+                "file": display_path(file_path),
+                "last_reviewed": last_reviewed,
+                "date": publish_date,
+                "effective_date": effective_date_str,
+                "source_field": source_field,
+                "days_elapsed": days_elapsed,
+                "is_overdue": is_overdue,
+            },
+        )
 
     return ScanResult(entries=results, invalid_dates=invalid_dates)
 
@@ -195,7 +228,10 @@ def format_invalid_dates_section(invalid_dates: Sequence[InvalidDate]) -> list[s
         "",
         "### Invalid review dates",
         "",
-        "These review dates are not calendar dates (YYYY-MM-DD). The watchdog does not use them. Fix each one.",
+        (
+            "These review dates are not calendar dates (YYYY-MM-DD). "
+            "The watchdog does not use them. Fix each one."
+        ),
         "",
         "| Page | Key | Value |",
         "|---|---|---|",
@@ -209,7 +245,7 @@ def format_invalid_dates_section(invalid_dates: Sequence[InvalidDate]) -> list[s
 def format_markdown_report(
     results: Sequence[ReviewEntry],
     threshold_days: int,
-    current_date: datetime.date,
+    current_date: dt.date,
     invalid_dates: Sequence[InvalidDate] = (),
 ) -> str:
     total = len(results)
@@ -228,28 +264,45 @@ def format_markdown_report(
 
     if overdue_count == 0:
         if invalid_dates:
-            lines.append(f"No recommendation is overdue within the {threshold_days}-day window.")
+            lines.append(
+                f"No recommendation is overdue within the {threshold_days}-day window.",
+            )
         else:
-            lines.append(f"All recommendations have been reviewed within the {threshold_days}-day window.")
+            lines.append(
+                "All recommendations have been reviewed within the "
+                f"{threshold_days}-day window.",
+            )
         lines.extend(format_invalid_dates_section(invalid_dates))
         return "\n".join(lines) + "\n"
 
-    lines.extend([
-        "The following recommendation pages exceed the review threshold:",
-        "",
-        "| Recommendation | Effective Date | Source | Days Elapsed |",
-        "|---|---|---|---|",
-    ])
+    lines.extend(
+        [
+            "The following recommendation pages exceed the review threshold:",
+            "",
+            "| Recommendation | Effective Date | Source | Days Elapsed |",
+            "|---|---|---|---|",
+        ],
+    )
 
     # Sort by days elapsed descending (most overdue first)
-    for item in sorted(overdue, key=lambda x: x["days_elapsed"], reverse=True):
-        lines.append(
-            f"| `{item['slug']}` | {item['effective_date']} | {item['source_field']} | {item['days_elapsed']} |"
+    lines.extend(
+        f"| `{item['slug']}` | {item['effective_date']} "
+        f"| {item['source_field']} | {item['days_elapsed']} |"
+        for item in sorted(
+            overdue,
+            key=operator.itemgetter("days_elapsed"),
+            reverse=True,
         )
+    )
 
-    lines.append("")
-    lines.append(
-        "_Note: To refresh an item, verify its recommendations and update `lastReviewed: YYYY-MM-DD` in its front matter._"
+    lines.extend(
+        (
+            "",
+            (
+                "_Note: To refresh an item, verify its recommendations and update "
+                "`lastReviewed: YYYY-MM-DD` in its front matter._"
+            ),
+        ),
     )
     lines.extend(format_invalid_dates_section(invalid_dates))
     return "\n".join(lines) + "\n"
@@ -298,7 +351,7 @@ def plan_issue_actions(
     scan_result: ScanResult,
     open_issues: Sequence[int],
     threshold_days: int = 90,
-    current_date: datetime.date | None = None,
+    current_date: dt.date | None = None,
     report_body: str | None = None,
 ) -> list[IssueAction]:
     """Map scan findings and open tracking issue numbers to ordered issue actions."""
@@ -309,7 +362,7 @@ def plan_issue_actions(
     if issue_count > 0:
         body = report_body
         if body is None:
-            effective_date = current_date or datetime.datetime.now(datetime.timezone.utc).date()
+            effective_date = current_date or dt.datetime.now(dt.UTC).date()
             body = format_markdown_report(
                 scan_result.entries,
                 threshold_days=threshold_days,
@@ -319,23 +372,39 @@ def plan_issue_actions(
         if not sorted_issues:
             return [CreateIssueAction(title=ISSUE_TITLE, label=ISSUE_LABEL, body=body)]
         primary = sorted_issues[0]
-        actions: list[IssueAction] = [UpdateIssueAction(number=primary, title=ISSUE_TITLE, body=body)]
-        for duplicate in sorted_issues[1:]:
-            actions.append(CloseIssueAction(number=duplicate, comment=f"Closed in favor of #{primary}."))
+        actions: list[IssueAction] = [
+            UpdateIssueAction(number=primary, title=ISSUE_TITLE, body=body),
+        ]
+        actions.extend(
+            CloseIssueAction(
+                number=duplicate,
+                comment=f"Closed in favor of #{primary}.",
+            )
+            for duplicate in sorted_issues[1:]
+        )
         return actions
 
-    resolution_comment = f"All recommendations have been reviewed within the {threshold_days}-day window."
-    return [CloseIssueAction(number=issue_num, comment=resolution_comment) for issue_num in sorted_issues]
+    resolution_comment = (
+        "All recommendations have been reviewed within the "
+        f"{threshold_days}-day window."
+    )
+    return [
+        CloseIssueAction(number=issue_num, comment=resolution_comment)
+        for issue_num in sorted_issues
+    ]
 
 
 def sync_issues(
     scan_result: ScanResult,
     issue_port: IssuePort,
     threshold_days: int = 90,
-    current_date: datetime.date | None = None,
+    current_date: dt.date | None = None,
     report_body: str | None = None,
 ) -> list[IssueAction]:
-    """Ensure the tracking label exists, reconcile open tracking issues, and return executed actions."""
+    """
+    Ensure the tracking label exists, reconcile open tracking issues, and return
+    executed actions.
+    """
     issue_port.ensure_label(ISSUE_LABEL, ISSUE_LABEL_DESCRIPTION, ISSUE_LABEL_COLOR)
     open_issues = issue_port.list_open_issues(ISSUE_LABEL)
     actions = plan_issue_actions(
@@ -350,7 +419,7 @@ def sync_issues(
             issue_port.create_issue(action.title, action.label, action.body)
         elif isinstance(action, UpdateIssueAction):
             issue_port.update_issue(action.number, action.title, action.body)
-        elif isinstance(action, CloseIssueAction):
+        else:
             issue_port.close_issue(action.number, action.comment)
     return actions
 
@@ -358,48 +427,84 @@ def sync_issues(
 class GhIssuePort:
     """Thin GitHub CLI adapter implementing IssuePort."""
 
-    def ensure_label(self, name: str, description: str, color: str) -> None:
-        subprocess.run(
-            ["gh", "label", "create", name, "--description", description, "--color", color, "--force"],
+    def __init__(self) -> None:
+        # The bare name keeps the usual "not found" error when gh is not on PATH.
+        self._gh = shutil.which("gh") or "gh"
+
+    def _run(
+        self,
+        *args: str,
+        input_text: str | None = None,
+        capture: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        # ruff: ignore[subprocess-without-shell-equals-true] - gh, no shell
+        return subprocess.run(
+            [self._gh, *args],
+            input=input_text,
+            capture_output=capture,
+            text=True,
             check=True,
         )
 
+    def ensure_label(self, name: str, description: str, color: str) -> None:
+        self._run(
+            "label",
+            "create",
+            name,
+            "--description",
+            description,
+            "--color",
+            color,
+            "--force",
+        )
+
     def list_open_issues(self, label: str) -> list[int]:
-        proc = subprocess.run(
-            ["gh", "issue", "list", "--label", label, "--state", "open", "--json", "number"],
-            capture_output=True,
-            text=True,
-            check=True,
+        proc = self._run(
+            "issue",
+            "list",
+            "--label",
+            label,
+            "--state",
+            "open",
+            "--json",
+            "number",
+            capture=True,
         )
         items = json.loads(proc.stdout or "[]")
         return [int(item["number"]) for item in items]
 
     def create_issue(self, title: str, label: str, body: str) -> None:
-        subprocess.run(
-            ["gh", "issue", "create", "--title", title, "--label", label, "--body-file", "-"],
-            input=body,
-            text=True,
-            check=True,
+        self._run(
+            "issue",
+            "create",
+            "--title",
+            title,
+            "--label",
+            label,
+            "--body-file",
+            "-",
+            input_text=body,
         )
 
     def update_issue(self, number: int, title: str, body: str) -> None:
-        subprocess.run(
-            ["gh", "issue", "edit", str(number), "--title", title, "--body-file", "-"],
-            input=body,
-            text=True,
-            check=True,
+        self._run(
+            "issue",
+            "edit",
+            str(number),
+            "--title",
+            title,
+            "--body-file",
+            "-",
+            input_text=body,
         )
 
     def close_issue(self, number: int, comment: str) -> None:
-        subprocess.run(
-            ["gh", "issue", "close", str(number), "--comment", comment],
-            check=True,
-        )
+        self._run("issue", "close", str(number), "--comment", comment)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Scan recommendation pages for stale review dates."
+        description="Scan recommendation pages for stale review dates.",
     )
     parser.add_argument(
         "--days",
@@ -440,19 +545,29 @@ def main():
 
     if args.reference_date:
         try:
-            current_date = datetime.date.fromisoformat(args.reference_date)
+            current_date = dt.date.fromisoformat(args.reference_date)
         except ValueError:
-            print(f"Error: invalid reference date format '{args.reference_date}' (expected YYYY-MM-DD)", file=sys.stderr)
+            sys.stderr.write(
+                "Error: invalid reference date format "
+                f"'{args.reference_date}' (expected YYYY-MM-DD)\n",
+            )
             sys.exit(2)
     else:
-        current_date = datetime.datetime.now(datetime.timezone.utc).date()
+        current_date = dt.datetime.now(dt.UTC).date()
 
     rec_dir = pathlib.Path(args.content_dir).resolve() if args.content_dir else REC_DIR
 
-    scan = scan_recommendations(rec_dir, current_date=current_date, threshold_days=args.days)
+    scan = scan_recommendations(
+        rec_dir,
+        current_date=current_date,
+        threshold_days=args.days,
+    )
     overdue = [r for r in scan.entries if r["is_overdue"]]
     report = format_markdown_report(
-        scan.entries, threshold_days=args.days, current_date=current_date, invalid_dates=scan.invalid_dates
+        scan.entries,
+        threshold_days=args.days,
+        current_date=current_date,
+        invalid_dates=scan.invalid_dates,
     )
 
     if args.report_file:
@@ -467,9 +582,9 @@ def main():
             "overdue": overdue,
             "invalid_dates": scan.invalid_dates,
         }
-        print(json.dumps(payload, indent=2))
+        sys.stdout.write(f"{json.dumps(payload, indent=2)}\n")
     else:
-        print(report, end="")
+        sys.stdout.write(report)
 
     if args.sync_github_issues:
         sync_issues(

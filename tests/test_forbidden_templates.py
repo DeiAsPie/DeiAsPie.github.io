@@ -7,9 +7,9 @@ FORBIDDEN = [
     'href="{{ " /',
     'printf " /%s"',
     '" , "',
-    'onclick=',
-    'onload=',
-    'onerror=',
+    "onclick=",
+    "onload=",
+    "onerror=",
 ]
 
 INCLUDE_DIRS = [ROOT / "themes", ROOT / "layouts"]
@@ -17,22 +17,22 @@ FILE_GLOBS = ["**/*.html", "**/*.htm"]
 
 
 class TestForbiddenTemplatePatterns(unittest.TestCase):
-    def test_no_forbidden_literals_in_templates(self):
+    def test_no_forbidden_literals_in_templates(self) -> None:
         matches = []
         for base in INCLUDE_DIRS:
             for glob in FILE_GLOBS:
                 for path in base.glob(glob):
                     try:
                         text = path.read_text(encoding="utf-8")
-                    except Exception:
+                    except (OSError, UnicodeDecodeError):
                         # skip unreadable files
                         continue
                     for i, line in enumerate(text.splitlines(), start=1):
-                        for pat in FORBIDDEN:
-                            if pat in line:
-                                matches.append(
-                                    (str(path.relative_to(ROOT)), i, line.strip(), pat)
-                                )
+                        matches.extend(
+                            (str(path.relative_to(ROOT)), i, line.strip(), pat)
+                            for pat in FORBIDDEN
+                            if pat in line
+                        )
         if matches:
             msg_lines = [
                 "Forbidden template patterns found:",

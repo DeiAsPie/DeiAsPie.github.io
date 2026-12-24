@@ -8,6 +8,7 @@ import http.server
 import os
 import pathlib
 import shutil
+import socketserver
 import subprocess
 import tempfile
 import threading
@@ -15,7 +16,7 @@ import tomllib
 import unittest
 from collections.abc import Mapping, Sequence
 from types import TracebackType
-from typing import Self
+from typing import ClassVar, Self, override
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FEED_SETTING = "HUGO_ODYSEE_FEED_BASE"
@@ -25,11 +26,11 @@ LIVE_FEED_BASE = tomllib.loads((ROOT / "hugo.toml").read_text(encoding="utf-8"))
 HANDLE = "@DeiAsPie:1"
 
 
-def feed_test_config(timeout=None, feed_base=None):
+def feed_test_config(timeout: str | None = None, feed_base: str | None = None) -> str:
     # Hugo checks every remote URL against security.http.urls. The test config
     # allows only the local fixture server, so no test reaches Odysee.
     lines = []
-    if timeout:
+    if timeout is not None and timeout:
         lines.append(f"timeout = '{timeout}'")
     lines += [
         "[security.http]",
@@ -38,19 +39,21 @@ def feed_test_config(timeout=None, feed_base=None):
         "[params.odysee]",
         f"  channels = ['{HANDLE}']",
     ]
-    if feed_base:
+    if feed_base is not None and feed_base:
         lines.append(f"  feedBase = '{feed_base}'")
     return "\n".join(lines) + "\n"
 
 
-def start_server(handler):
+def start_server(
+    handler: type[http.server.BaseHTTPRequestHandler],
+) -> http.server.ThreadingHTTPServer:
     """Serve handler on a free local port in a background thread."""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def stop_server(server):
+def stop_server(server: socketserver.BaseServer) -> None:
     server.shutdown()
     server.server_close()
 
@@ -64,7 +67,7 @@ _HUGO = shutil.which("hugo") or "hugo"
 _SITE_PARTS = ("hugo.toml", "archetypes", "assets", "layouts", "static")
 
 
-def _copy_entry(source, dest):
+def _copy_entry(source: pathlib.Path, dest: pathlib.Path) -> None:
     """Copy a file or directory tree from source to dest."""
     if source.is_dir():
         shutil.copytree(source, dest)
@@ -149,21 +152,30 @@ class IsolatedSite:
         self.path = self.root / "site"
         self._builds = 0
         try:
-            _fill_site(self.path)
-            for name in content:
-                source = _real_content(name)
-                target = self.path / "content" / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                _copy_entry(source, target)
-            if tooling:
-                shutil.copy(ROOT / "package.json", self.path / "package.json")
-                shutil.copytree(ROOT / "scripts", self.path / "scripts")
-                if (ROOT / "node_modules").exists():
-                    (self.path / "node_modules").symlink_to(ROOT / "node_modules")
-            self.stage(pages or {})
+            self._populate(pages or {}, content, tooling=tooling)
         except BaseException:
             self.close()
             raise
+
+    def _populate(
+        self,
+        pages: Mapping[str, str | Page],
+        content: Sequence[str],
+        *,
+        tooling: bool,
+    ) -> None:
+        _fill_site(self.path)
+        for name in content:
+            source = _real_content(name)
+            target = self.path / "content" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _copy_entry(source, target)
+        if tooling:
+            shutil.copy(ROOT / "package.json", self.path / "package.json")
+            shutil.copytree(ROOT / "scripts", self.path / "scripts")
+            if (ROOT / "node_modules").exists():
+                (self.path / "node_modules").symlink_to(ROOT / "node_modules")
+        self.stage(pages)
 
     def __enter__(self) -> Self:
         return self
@@ -248,10 +260,11 @@ class FeedSiteTestCase(unittest.TestCase):
     A subclass sets handler to the request handler class of the server.
     """
 
-    handler = None
+    handler: ClassVar[type[http.server.BaseHTTPRequestHandler]]
 
     @classmethod
-    def setUpClass(cls):
+    @override
+    def setUpClass(cls) -> None:
         cls.server = start_server(cls.handler)
         cls.addClassCleanup(stop_server, cls.server)
         cls.feed_base = f"http://127.0.0.1:{cls.server.server_address[1]}/rss/%s"
