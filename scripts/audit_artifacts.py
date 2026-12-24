@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 DeiAsPie
+import contextlib
 import json
 import os
 import pathlib
@@ -224,11 +225,9 @@ def audit_static_images(
 
     remaining = set(static_images)
     for file_path in _iter_files(search_dirs):
-        try:
+        with contextlib.suppress(OSError):
             text = pathlib.Path(file_path).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        remaining -= {img for img in remaining if img in text}
+            remaining -= {img for img in remaining if img in text}
         if not remaining:
             break
 
