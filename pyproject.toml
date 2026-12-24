@@ -8,3 +8,10 @@ requires-python = ">=3.13"
 dev = [
   "pytest>=9.1.1,<10",
 ]
+
+[tool.pytest.ini_options]
+# The tests import the programs in scripts/ and their helpers in tests/.
+pythonpath = ["scripts", "tests"]
+
+[tool.ty.environment]
+extra-paths = ["scripts", "tests"]

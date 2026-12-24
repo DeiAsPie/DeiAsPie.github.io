@@ -1,5 +1,5 @@
 import contextlib
-import datetime
+import datetime as dt
 import io
 import json
 import os
@@ -8,32 +8,37 @@ import subprocess
 import sys
 import tempfile
 import unittest
-
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+from typing import TypedDict, override
 
 import check_stale_reviews
 from review_date_cases import case_by_id, load_cases, render_page
 
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
 
 class TestStaleReviews(unittest.TestCase):
-    def setUp(self):
+    @override
+    def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.rec_dir = pathlib.Path(self.temp_dir.name)
-        self.ref_date = datetime.date(2026, 9, 4)
+        self.ref_date = dt.date(2026, 9, 4)
 
-    def tearDown(self):
+    @override
+    def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
-    def _create_bundle(self, slug: str, content: str):
+    def _create_bundle(self, slug: str, content: str) -> pathlib.Path:
         bundle_dir = self.rec_dir / slug
         bundle_dir.mkdir(parents=True, exist_ok=True)
         index_file = bundle_dir / "index.md"
         index_file.write_text(content, encoding="utf-8")
         return index_file
 
-    def test_overdue_and_fresh_entries(self):
-        """Verify items older than 90 days are flagged as overdue, while fresh items are not."""
+    def test_overdue_and_fresh_entries(self) -> None:
+        """
+        Verify items older than 90 days are flagged as overdue, while fresh items are
+        not.
+        """
         # 95 days before 2026-09-04 is 2026-06-01
         self._create_bundle(
             "old-tool",
@@ -46,33 +51,40 @@ class TestStaleReviews(unittest.TestCase):
         )
 
         results = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
+            self.rec_dir,
+            current_date=self.ref_date,
+            threshold_days=90,
         ).entries
         res_by_slug = {r["slug"]: r for r in results}
 
-        self.assertTrue(res_by_slug["old-tool"]["is_overdue"])
-        self.assertEqual(res_by_slug["old-tool"]["days_elapsed"], 95)
-        self.assertFalse(res_by_slug["fresh-tool"]["is_overdue"])
-        self.assertEqual(res_by_slug["fresh-tool"]["days_elapsed"], 45)
+        assert res_by_slug["old-tool"]["is_overdue"]
+        assert res_by_slug["old-tool"]["days_elapsed"] == 95
+        assert not res_by_slug["fresh-tool"]["is_overdue"]
+        assert res_by_slug["fresh-tool"]["days_elapsed"] == 45
 
-    def test_last_reviewed_overrides_date(self):
+    def test_last_reviewed_overrides_date(self) -> None:
         """Verify lastReviewed takes precedence over date when both are present."""
         self._create_bundle(
             "updated-tool",
-            "---\ntitle: Updated Tool\ndate: 2024-01-01\nlastReviewed: 2026-08-15\n---\nBody text\n",
+            (
+                "---\ntitle: Updated Tool\ndate: 2024-01-01\n"
+                "lastReviewed: 2026-08-15\n---\nBody text\n"
+            ),
         )
 
         results = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
+            self.rec_dir,
+            current_date=self.ref_date,
+            threshold_days=90,
         ).entries
-        self.assertEqual(len(results), 1)
+        assert len(results) == 1
         item = results[0]
-        self.assertEqual(item["source_field"], "lastReviewed")
-        self.assertEqual(item["effective_date"], "2026-08-15")
-        self.assertEqual(item["days_elapsed"], 20)
-        self.assertFalse(item["is_overdue"])
+        assert item["source_field"] == "lastReviewed"
+        assert item["effective_date"] == "2026-08-15"
+        assert item["days_elapsed"] == 20
+        assert not item["is_overdue"]
 
-    def test_fallback_to_date_when_last_reviewed_missing(self):
+    def test_fallback_to_date_when_last_reviewed_missing(self) -> None:
         """Verify fallback to date when lastReviewed is omitted."""
         self._create_bundle(
             "fallback-tool",
@@ -80,64 +92,92 @@ class TestStaleReviews(unittest.TestCase):
         )
 
         results = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
+            self.rec_dir,
+            current_date=self.ref_date,
+            threshold_days=90,
         ).entries
-        self.assertEqual(len(results), 1)
+        assert len(results) == 1
         item = results[0]
-        self.assertEqual(item["source_field"], "date")
-        self.assertEqual(item["effective_date"], "2025-08-13")
-        self.assertTrue(item["is_overdue"])
+        assert item["source_field"] == "date"
+        assert item["effective_date"] == "2025-08-13"
+        assert item["is_overdue"]
 
-    def test_markdown_report_formatting(self):
-        """Verify format_markdown_report outputs table when overdue items exist, and clean message when none."""
+    def test_markdown_report_formatting(self) -> None:
+        """
+        Verify format_markdown_report outputs table when overdue items exist, and clean
+        message when none.
+        """
         self._create_bundle(
             "stale-item",
             "---\ntitle: Stale Item\ndate: 2025-01-01\n---\nBody text\n",
         )
         results = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
+            self.rec_dir,
+            current_date=self.ref_date,
+            threshold_days=90,
         ).entries
         report = check_stale_reviews.format_markdown_report(
-            results, threshold_days=90, current_date=self.ref_date
+            results,
+            threshold_days=90,
+            current_date=self.ref_date,
         )
-        self.assertIn("Recommendation Review Watchdog Report", report)
-        self.assertIn("| `stale-item` | 2025-01-01 | date |", report)
-        self.assertIn("**Overdue items:** 1", report)
+        assert "Recommendation Review Watchdog Report" in report
+        assert "| `stale-item` | 2025-01-01 | date |" in report
+        assert "**Overdue items:** 1" in report
 
         # Empty overdue report
-        clean_results = [
+        clean_results: list[check_stale_reviews.ReviewEntry] = [
             {
                 "slug": "clean-item",
+                "file": "content/recommendations/clean-item/index.md",
+                "last_reviewed": None,
+                "date": "2026-09-01",
                 "effective_date": "2026-09-01",
                 "source_field": "date",
                 "days_elapsed": 3,
                 "is_overdue": False,
-            }
+            },
         ]
         clean_report = check_stale_reviews.format_markdown_report(
-            clean_results, threshold_days=90, current_date=self.ref_date
+            clean_results,
+            threshold_days=90,
+            current_date=self.ref_date,
         )
-        self.assertIn("All recommendations have been reviewed within the 90-day window.", clean_report)
+        assert (
+            "All recommendations have been reviewed within the 90-day window."
+            in clean_report
+        )
 
         custom_report = check_stale_reviews.format_markdown_report(
-            clean_results, threshold_days=45, current_date=self.ref_date
+            clean_results,
+            threshold_days=45,
+            current_date=self.ref_date,
         )
-        self.assertIn("All recommendations have been reviewed within the 45-day window.", custom_report)
+        assert (
+            "All recommendations have been reviewed within the 45-day window."
+            in custom_report
+        )
 
-    def test_review_watchdog_workflow_configuration(self):
-        """Verify .github/workflows/review-watchdog.yml contains required permissions and trigger."""
+    def test_review_watchdog_workflow_configuration(self) -> None:
+        """
+        Verify .github/workflows/review-watchdog.yml contains required permissions and
+        trigger.
+        """
         wf_path = ROOT / ".github" / "workflows" / "review-watchdog.yml"
-        self.assertTrue(wf_path.exists(), "review-watchdog.yml workflow must exist")
+        assert wf_path.exists(), "review-watchdog.yml workflow must exist"
         text = wf_path.read_text(encoding="utf-8")
-        self.assertIn("issues: write", text)
-        self.assertIn("contents: read", text)
-        self.assertIn("cron: '0 8 * * 1'", text)
-        self.assertIn("workflow_dispatch:", text)
-        self.assertIn("THRESHOLD_DAYS: 90", text)
-        self.assertIn("--sync-github-issues", text)
+        assert "issues: write" in text
+        assert "contents: read" in text
+        assert "cron: '0 8 * * 1'" in text
+        assert "workflow_dispatch:" in text
+        assert "THRESHOLD_DAYS: 90" in text
+        assert "--sync-github-issues" in text
 
-    def test_cli_report_file_with_json(self):
-        """Verify CLI --report-file writes markdown report while --json outputs JSON to stdout."""
+    def test_cli_report_file_with_json(self) -> None:
+        """
+        Verify CLI --report-file writes markdown report while --json outputs JSON to
+        stdout.
+        """
         self._create_bundle(
             "cli-tool",
             "---\ntitle: CLI Tool\ndate: 2025-01-01\n---\nBody text\n",
@@ -155,16 +195,16 @@ class TestStaleReviews(unittest.TestCase):
             "--json",
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-        self.assertTrue(report_file.exists(), "--report-file must be created")
+        assert report_file.exists(), "--report-file must be created"
         report_text = report_file.read_text(encoding="utf-8")
-        self.assertIn("Recommendation Review Watchdog Report", report_text)
-        self.assertIn("`cli-tool`", report_text)
+        assert "Recommendation Review Watchdog Report" in report_text
+        assert "`cli-tool`" in report_text
 
         data = json.loads(proc.stdout)
-        self.assertEqual(data["total_scanned"], 1)
-        self.assertEqual(data["overdue_count"], 1)
+        assert data["total_scanned"] == 1
+        assert data["overdue_count"] == 1
 
-    def test_shared_review_date_cases(self):
+    def test_shared_review_date_cases(self) -> None:
         """Verify the watchdog result and warning for each shared review date case."""
         for case in load_cases():
             with self.subTest(case=case["id"]), tempfile.TemporaryDirectory() as tmp:
@@ -174,19 +214,26 @@ class TestStaleReviews(unittest.TestCase):
                 (bundle / "index.md").write_text(render_page(case), encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()) as err:
                     results = check_stale_reviews.scan_recommendations(
-                        rec_dir, current_date=self.ref_date, threshold_days=90
+                        rec_dir,
+                        current_date=self.ref_date,
+                        threshold_days=90,
                     ).entries
                 expected = case["watchdog"]
                 if expected["entry"]:
-                    self.assertEqual(len(results), 1)
-                    self.assertEqual(results[0]["effective_date"], expected["effectiveDate"])
-                    self.assertEqual(results[0]["source_field"], expected["sourceField"])
+                    assert len(results) == 1
+                    assert results[0]["effective_date"] == expected["effectiveDate"]
+                    assert results[0]["source_field"] == expected["sourceField"]
                 else:
-                    self.assertEqual(results, [])
-                self.assertEqual("Warning: invalid date" in err.getvalue(), expected["warning"])
+                    assert results == []
+                assert ("Warning: invalid date" in err.getvalue()) == expected[
+                    "warning"
+                ]
 
-    def test_report_lists_each_invalid_review_date_with_its_path(self):
-        """Verify the watchdog report names the page path, key, and value of each invalid review date."""
+    def test_report_lists_each_invalid_review_date_with_its_path(self) -> None:
+        """
+        Verify the watchdog report names the page path, key, and value of each invalid
+        review date.
+        """
         for case in load_cases():
             with self.subTest(case=case["id"]), tempfile.TemporaryDirectory() as tmp:
                 rec_dir = pathlib.Path(tmp)
@@ -196,7 +243,9 @@ class TestStaleReviews(unittest.TestCase):
                 index_file.write_text(render_page(case), encoding="utf-8")
                 with contextlib.redirect_stderr(io.StringIO()):
                     scan = check_stale_reviews.scan_recommendations(
-                        rec_dir, current_date=self.ref_date, threshold_days=90
+                        rec_dir,
+                        current_date=self.ref_date,
+                        threshold_days=90,
                     )
                 report = check_stale_reviews.format_markdown_report(
                     scan.entries,
@@ -206,33 +255,47 @@ class TestStaleReviews(unittest.TestCase):
                 )
                 expected = case["watchdog"]["invalidDates"]
                 if not expected:
-                    self.assertNotIn("Invalid review dates", report)
+                    assert "Invalid review dates" not in report
                     continue
-                self.assertIn("Invalid review dates", report)
+                assert "Invalid review dates" in report
                 for entry in expected:
                     row = f"| `{index_file}` | {entry['key']} | {entry['value']} |"
-                    self.assertIn(row, report)
-                self.assertEqual(report.count("| `" + str(index_file) + "` |"), len(expected))
+                    assert row in report
+                assert report.count("| `" + str(index_file) + "` |") == len(expected)
 
-    def test_report_escapes_a_pipe_in_the_key_and_value_of_an_invalid_date(self):
-        """Verify a pipe in an invalid date key or value does not split the report table row."""
+    def test_report_escapes_a_pipe_in_the_key_and_value_of_an_invalid_date(
+        self,
+    ) -> None:
+        """
+        Verify a pipe in an invalid date key or value does not split the report table
+        row.
+        """
         invalid_date: check_stale_reviews.InvalidDate = {
             "file": "content/recommendations/pipe/index.md",
             "key": "last|Reviewed",
             "value": "2026-02-31|x",
         }
         report = check_stale_reviews.format_markdown_report(
-            [], threshold_days=90, current_date=self.ref_date, invalid_dates=[invalid_date]
+            [],
+            threshold_days=90,
+            current_date=self.ref_date,
+            invalid_dates=[invalid_date],
         )
-        self.assertIn(
-            "| `content/recommendations/pipe/index.md` | last\\|Reviewed | 2026-02-31\\|x |", report
+        assert (
+            "| `content/recommendations/pipe/index.md` | last\\|"
+            "Reviewed | 2026-02-31\\|x |" in report
         )
 
-    def test_cli_lists_invalid_review_date_and_keeps_the_exit_code(self):
-        """Verify the CLI report lists an invalid review date and the exit code stays 0."""
+    def test_cli_lists_invalid_review_date_and_keeps_the_exit_code(self) -> None:
+        """
+        Verify the CLI report lists an invalid review date and the exit code stays 0.
+        """
         index_file = self._create_bundle(
             "bad-review",
-            "---\ntitle: Bad Review\ndate: 2026-09-01\nlastReviewed: 2026-02-31\n---\nBody text\n",
+            (
+                "---\ntitle: Bad Review\ndate: 2026-09-01\n"
+                "lastReviewed: 2026-02-31\n---\nBody text\n"
+            ),
         )
         base = [
             sys.executable,
@@ -242,36 +305,48 @@ class TestStaleReviews(unittest.TestCase):
             "--reference-date",
             self.ref_date.isoformat(),
         ]
-        proc = subprocess.run(base, capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0)
-        self.assertIn("Invalid review dates", proc.stdout)
-        self.assertIn(f"| `{index_file}` | lastReviewed | 2026-02-31 |", proc.stdout)
+        proc = subprocess.run(base, capture_output=True, text=True, check=False)
+        assert proc.returncode == 0
+        assert "Invalid review dates" in proc.stdout
+        assert f"| `{index_file}` | lastReviewed | 2026-02-31 |" in proc.stdout
 
-        as_json = subprocess.run([*base, "--json"], capture_output=True, text=True)
-        self.assertEqual(as_json.returncode, 0)
-        self.assertEqual(
-            json.loads(as_json.stdout)["invalid_dates"],
-            [{"file": str(index_file), "key": "lastReviewed", "value": "2026-02-31"}],
+        as_json = subprocess.run(
+            [*base, "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        assert as_json.returncode == 0
+        assert json.loads(as_json.stdout)["invalid_dates"] == [
+            {"file": str(index_file), "key": "lastReviewed", "value": "2026-02-31"},
+        ]
 
-    def test_report_with_only_an_invalid_date_does_not_say_all_reviewed(self):
-        """With no overdue page and an invalid review date, the report does not claim every page was reviewed."""
+    def test_report_with_only_an_invalid_date_does_not_say_all_reviewed(self) -> None:
+        """
+        With no overdue page and an invalid review date, the report does not claim every
+        page was reviewed.
+        """
         self._create_bundle(
             "bad-date",
             "---\ntitle: Bad Date\nlastReviewed: 2026-02-31\n---\nBody text\n",
         )
         with contextlib.redirect_stderr(io.StringIO()):
             scan = check_stale_reviews.scan_recommendations(
-                self.rec_dir, current_date=self.ref_date, threshold_days=90
+                self.rec_dir,
+                current_date=self.ref_date,
+                threshold_days=90,
             )
         report = check_stale_reviews.format_markdown_report(
-            scan.entries, threshold_days=90, current_date=self.ref_date, invalid_dates=scan.invalid_dates
+            scan.entries,
+            threshold_days=90,
+            current_date=self.ref_date,
+            invalid_dates=scan.invalid_dates,
         )
-        self.assertNotIn("All recommendations have been reviewed", report)
-        self.assertIn("No recommendation is overdue within the 90-day window.", report)
-        self.assertIn("Invalid review dates", report)
+        assert "All recommendations have been reviewed" not in report
+        assert "No recommendation is overdue within the 90-day window." in report
+        assert "Invalid review dates" in report
 
-    def test_invalid_last_reviewed_without_publish_date_warns_once(self):
+    def test_invalid_last_reviewed_without_publish_date_warns_once(self) -> None:
         """An invalid lastReviewed with no publish date prints one warning, not two."""
         self._create_bundle(
             "bad-review",
@@ -279,24 +354,36 @@ class TestStaleReviews(unittest.TestCase):
         )
         with contextlib.redirect_stderr(io.StringIO()) as err:
             results = check_stale_reviews.scan_recommendations(
-                self.rec_dir, current_date=self.ref_date, threshold_days=90
+                self.rec_dir,
+                current_date=self.ref_date,
+                threshold_days=90,
             ).entries
-        self.assertEqual(results, [])
-        self.assertEqual(err.getvalue().count("Warning: invalid date"), 1, err.getvalue())
+        assert results == []
+        assert err.getvalue().count("Warning: invalid date") == 1, err.getvalue()
 
-    def test_with_two_spellings_the_watchdog_still_picks_last_reviewed_as_a_backstop(self):
-        """With two spellings the lint fails the page, but the watchdog does not crash and picks lastReviewed."""
+    def test_with_two_spellings_the_watchdog_still_picks_last_reviewed_as_a_backstop(
+        self,
+    ) -> None:
+        """
+        With two spellings the lint fails the page, but the watchdog does not crash and
+        picks lastReviewed.
+        """
         self._create_bundle(
             "two-spellings-backstop",
-            "---\ntitle: Backstop\nlastReviewed: 2026-02-10\nlastreviewed: 2026-03-10\n---\nBody text\n",
+            (
+                "---\ntitle: Backstop\nlastReviewed: 2026-02-10\n"
+                "lastreviewed: 2026-03-10\n---\nBody text\n"
+            ),
         )
         scan = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
+            self.rec_dir,
+            current_date=self.ref_date,
+            threshold_days=90,
         )
-        self.assertEqual(len(scan.entries), 1)
-        self.assertEqual(scan.entries[0]["effective_date"], "2026-02-10")
-        self.assertEqual(scan.entries[0]["source_field"], "lastReviewed")
-        self.assertEqual(scan.invalid_dates, [])
+        assert len(scan.entries) == 1
+        assert scan.entries[0]["effective_date"] == "2026-02-10"
+        assert scan.entries[0]["source_field"] == "lastReviewed"
+        assert scan.invalid_dates == []
 
     def _run_cli(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -311,45 +398,75 @@ class TestStaleReviews(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            check=False,
         )
 
-    def test_cli_skips_a_page_without_front_matter_and_keeps_the_exit_code(self):
-        """A page with no front matter is skipped without a warning; the exit code stays 0."""
+    def test_cli_skips_a_page_without_front_matter_and_keeps_the_exit_code(
+        self,
+    ) -> None:
+        """
+        A page with no front matter is skipped without a warning; the exit code stays 0.
+        """
         self._create_bundle("no-front-matter", "Body text only\n")
-        self._create_bundle("dated", "---\ntitle: Dated\ndate: 2025-01-01\n---\nBody text\n")
+        self._create_bundle(
+            "dated",
+            "---\ntitle: Dated\ndate: 2025-01-01\n---\nBody text\n",
+        )
         proc = self._run_cli()
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertNotIn("Traceback", proc.stderr)
-        self.assertEqual(proc.stderr, "")
-        self.assertEqual([r["slug"] for r in json.loads(proc.stdout)["overdue"]], ["dated"])
+        assert proc.returncode == 0, proc.stderr
+        assert "Traceback" not in proc.stderr
+        assert not proc.stderr
+        assert [r["slug"] for r in json.loads(proc.stdout)["overdue"]] == ["dated"]
 
-    def test_cli_skips_an_unreadable_page_with_a_warning_and_keeps_the_exit_code(self):
-        """A page that cannot be read (a directory, or bytes that are not UTF-8) is skipped with a warning."""
+    def test_cli_skips_an_unreadable_page_with_a_warning_and_keeps_the_exit_code(
+        self,
+    ) -> None:
+        """
+        A page that cannot be read (a directory, or bytes that are not UTF-8) is skipped
+        with a warning.
+        """
         (self.rec_dir / "directory-page" / "index.md").mkdir(parents=True)
         bad_bytes = self._create_bundle("bad-bytes", "")
         bad_bytes.write_bytes(b"---\ntitle: \xff\xfe\n---\n")
-        self._create_bundle("dated", "---\ntitle: Dated\ndate: 2025-01-01\n---\nBody text\n")
+        self._create_bundle(
+            "dated",
+            "---\ntitle: Dated\ndate: 2025-01-01\n---\nBody text\n",
+        )
         proc = self._run_cli()
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertNotIn("Traceback", proc.stderr)
-        self.assertIn(f"Warning: failed to read {self.rec_dir / 'directory-page' / 'index.md'}", proc.stderr)
-        self.assertIn(f"Warning: failed to read {bad_bytes}", proc.stderr)
-        self.assertEqual([r["slug"] for r in json.loads(proc.stdout)["overdue"]], ["dated"])
+        assert proc.returncode == 0, proc.stderr
+        assert "Traceback" not in proc.stderr
+        assert (
+            f"Warning: failed to read {self.rec_dir / 'directory-page' / 'index.md'}"
+            in proc.stderr
+        )
+        assert f"Warning: failed to read {bad_bytes}" in proc.stderr
+        assert [r["slug"] for r in json.loads(proc.stdout)["overdue"]] == ["dated"]
 
-    def test_without_last_reviewed_the_last_listed_key_wins(self):
-        """Without the canonical key, the last listed review date key is used, as in the base code."""
+    def test_without_last_reviewed_the_last_listed_key_wins(self) -> None:
+        """
+        Without the canonical key, the last listed review date key is used, as in the
+        base code.
+        """
         self._create_bundle(
             "two-spellings",
-            "---\ntitle: Two Spellings\nlastreviewed: 2026-02-10\nLASTREVIEWED: 2026-03-10\n---\nBody text\n",
+            (
+                "---\ntitle: Two Spellings\nlastreviewed: 2026-02-10\n"
+                "LASTREVIEWED: 2026-03-10\n---\nBody text\n"
+            ),
         )
         results = check_stale_reviews.scan_recommendations(
-            self.rec_dir, current_date=self.ref_date, threshold_days=90
+            self.rec_dir,
+            current_date=self.ref_date,
+            threshold_days=90,
         ).entries
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["effective_date"], "2026-03-10")
+        assert len(results) == 1
+        assert results[0]["effective_date"] == "2026-03-10"
 
-    def test_cli_lists_time_part_review_date_with_its_page_and_key(self):
-        """Verify the CLI warns about and lists a review date with a time part, and uses the publish date."""
+    def test_cli_lists_time_part_review_date_with_its_page_and_key(self) -> None:
+        """
+        Verify the CLI warns about and lists a review date with a time part, and uses
+        the publish date.
+        """
         case = case_by_id("invalid-time-part-with-zone")
         key, value = case["dates"][0]["key"], case["dates"][0]["value"]
         index_file = self._create_bundle("time-part", render_page(case))
@@ -361,29 +478,51 @@ class TestStaleReviews(unittest.TestCase):
             "--reference-date",
             self.ref_date.isoformat(),
         ]
-        proc = subprocess.run(base, capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn(f"Warning: invalid date '{value}' for key '{key}' in {index_file}", proc.stderr)
-        self.assertIn(f"| `{index_file}` | {key} | {value} |", proc.stdout)
-
-        as_json = subprocess.run([*base, "--json"], capture_output=True, text=True)
-        self.assertEqual(as_json.returncode, 0, as_json.stderr)
-        self.assertEqual(
-            json.loads(as_json.stdout)["invalid_dates"],
-            [{"file": str(index_file), "key": key, "value": value}],
+        proc = subprocess.run(base, capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        assert (
+            f"Warning: invalid date '{value}' for key '{key}' in {index_file}"
+            in proc.stderr
         )
+        assert f"| `{index_file}` | {key} | {value} |" in proc.stdout
+
+        as_json = subprocess.run(
+            [*base, "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert as_json.returncode == 0, as_json.stderr
+        assert json.loads(as_json.stdout)["invalid_dates"] == [
+            {"file": str(index_file), "key": key, "value": value},
+        ]
+
+
+class UpdatedIssue(TypedDict):
+    """One recorded update_issue call."""
+
+    number: int
+    title: str
+    body: str
+
+
+class ClosedIssue(TypedDict):
+    """One recorded close_issue call."""
+
+    number: int
+    comment: str
 
 
 class FakeIssuePort:
     """In-memory fake issue adapter recording lifecycle operations."""
 
-    def __init__(self, open_issues: list[int] | None = None):
+    def __init__(self, open_issues: list[int] | None = None) -> None:
         self.open_issues: list[int] = list(open_issues or [])
         self.labels: list[tuple[str, str, str]] = []
         self.calls: list[tuple[str, ...]] = []
         self.created: list[dict[str, str]] = []
-        self.updated: list[dict[str, object]] = []
-        self.closed: list[dict[str, object]] = []
+        self.updated: list[UpdatedIssue] = []
+        self.closed: list[ClosedIssue] = []
 
     def ensure_label(self, name: str, description: str, color: str) -> None:
         self.calls.append(("ensure_label", name))
@@ -407,10 +546,15 @@ class FakeIssuePort:
 
 
 class TestWatchdogIssueLifecycle(unittest.TestCase):
-    def setUp(self):
-        self.ref_date = datetime.date(2026, 9, 4)
+    @override
+    def setUp(self) -> None:
+        self.ref_date = dt.date(2026, 9, 4)
 
-    def _scan(self, overdue_count: int = 0, invalid_count: int = 0) -> check_stale_reviews.ScanResult:
+    def _scan(
+        self,
+        overdue_count: int = 0,
+        invalid_count: int = 0,
+    ) -> check_stale_reviews.ScanResult:
         entries: list[check_stale_reviews.ReviewEntry] = [
             {
                 "slug": f"stale-{i}",
@@ -432,99 +576,163 @@ class TestWatchdogIssueLifecycle(unittest.TestCase):
             }
             for i in range(invalid_count)
         ]
-        return check_stale_reviews.ScanResult(entries=entries, invalid_dates=invalid_dates)
+        return check_stale_reviews.ScanResult(
+            entries=entries,
+            invalid_dates=invalid_dates,
+        )
 
-    def test_creates_issue_after_ensuring_label_when_overdue_and_none_open(self):
-        """When overdue >= 1 and no open issues exist, ensure label first then create one issue."""
+    def test_creates_issue_after_ensuring_label_when_overdue_and_none_open(
+        self,
+    ) -> None:
+        """
+        When overdue >= 1 and no open issues exist, ensure label first then create one
+        issue.
+        """
         port = FakeIssuePort(open_issues=[])
         scan = self._scan(overdue_count=1)
-        check_stale_reviews.sync_issues(scan, port, threshold_days=90, current_date=self.ref_date)
-
-        self.assertEqual(
-            port.calls[:2],
-            [("ensure_label", "review-overdue"), ("list_open_issues", "review-overdue")],
+        check_stale_reviews.sync_issues(
+            scan,
+            port,
+            threshold_days=90,
+            current_date=self.ref_date,
         )
-        self.assertEqual(len(port.created), 1)
-        self.assertEqual(port.created[0]["title"], "Recommendation Review Overdue")
-        self.assertEqual(port.created[0]["label"], "review-overdue")
-        self.assertIn("`stale-0`", port.created[0]["body"])
-        self.assertEqual(port.updated, [])
-        self.assertEqual(port.closed, [])
 
-    def test_invalid_date_alone_creates_issue_and_does_not_close_open_issue(self):
-        """With 0 overdue pages and >= 1 invalid review date, open or update issue and close nothing."""
+        assert port.calls[:2] == [
+            ("ensure_label", "review-overdue"),
+            ("list_open_issues", "review-overdue"),
+        ]
+        assert len(port.created) == 1
+        assert port.created[0]["title"] == "Recommendation Review Overdue"
+        assert port.created[0]["label"] == "review-overdue"
+        assert "`stale-0`" in port.created[0]["body"]
+        assert port.updated == []
+        assert port.closed == []
+
+    def test_invalid_date_alone_creates_issue_and_does_not_close_open_issue(
+        self,
+    ) -> None:
+        """
+        With 0 overdue pages and >= 1 invalid review date, open or update issue and
+        close nothing.
+        """
         port_empty = FakeIssuePort(open_issues=[])
         scan = self._scan(overdue_count=0, invalid_count=1)
-        check_stale_reviews.sync_issues(scan, port_empty, threshold_days=90, current_date=self.ref_date)
-        self.assertEqual(len(port_empty.created), 1)
-        self.assertIn("Invalid review dates", port_empty.created[0]["body"])
-        self.assertEqual(port_empty.closed, [])
+        check_stale_reviews.sync_issues(
+            scan,
+            port_empty,
+            threshold_days=90,
+            current_date=self.ref_date,
+        )
+        assert len(port_empty.created) == 1
+        assert "Invalid review dates" in port_empty.created[0]["body"]
+        assert port_empty.closed == []
 
         port_open = FakeIssuePort(open_issues=[66])
-        check_stale_reviews.sync_issues(scan, port_open, threshold_days=90, current_date=self.ref_date)
-        self.assertEqual(len(port_open.updated), 1)
-        self.assertEqual(port_open.updated[0]["number"], 66)
-        self.assertEqual(port_open.created, [])
-        self.assertEqual(port_open.closed, [])
+        check_stale_reviews.sync_issues(
+            scan,
+            port_open,
+            threshold_days=90,
+            current_date=self.ref_date,
+        )
+        assert len(port_open.updated) == 1
+        assert port_open.updated[0]["number"] == 66
+        assert port_open.created == []
+        assert port_open.closed == []
 
-    def test_updates_lowest_numbered_issue_and_closes_duplicates(self):
-        """When multiple open tracking issues exist, update the lowest-numbered and close higher ones."""
+    def test_updates_lowest_numbered_issue_and_closes_duplicates(self) -> None:
+        """
+        When multiple open tracking issues exist, update the lowest-numbered and close
+        higher ones.
+        """
         port = FakeIssuePort(open_issues=[78, 12, 45])
         scan = self._scan(overdue_count=1)
-        check_stale_reviews.sync_issues(scan, port, threshold_days=90, current_date=self.ref_date)
-
-        self.assertEqual(port.created, [])
-        self.assertEqual(len(port.updated), 1)
-        self.assertEqual(port.updated[0]["number"], 12)
-        self.assertEqual(port.updated[0]["title"], "Recommendation Review Overdue")
-        self.assertEqual(
-            port.closed,
-            [
-                {"number": 45, "comment": "Closed in favor of #12."},
-                {"number": 78, "comment": "Closed in favor of #12."},
-            ],
+        check_stale_reviews.sync_issues(
+            scan,
+            port,
+            threshold_days=90,
+            current_date=self.ref_date,
         )
 
-    def test_closes_all_open_issues_when_total_is_zero(self):
-        """When overdue == 0 and invalid == 0, close all open tracking issues with resolution comment."""
+        assert port.created == []
+        assert len(port.updated) == 1
+        assert port.updated[0]["number"] == 12
+        assert port.updated[0]["title"] == "Recommendation Review Overdue"
+        assert port.closed == [
+            {"number": 45, "comment": "Closed in favor of #12."},
+            {"number": 78, "comment": "Closed in favor of #12."},
+        ]
+
+    def test_closes_all_open_issues_when_total_is_zero(self) -> None:
+        """
+        When overdue == 0 and invalid == 0, close all open tracking issues with
+        resolution comment.
+        """
         port = FakeIssuePort(open_issues=[45, 12])
         scan = self._scan(overdue_count=0, invalid_count=0)
-        check_stale_reviews.sync_issues(scan, port, threshold_days=45, current_date=self.ref_date)
-
-        self.assertEqual(port.created, [])
-        self.assertEqual(port.updated, [])
-        self.assertEqual(
-            port.closed,
-            [
-                {"number": 12, "comment": "All recommendations have been reviewed within the 45-day window."},
-                {"number": 45, "comment": "All recommendations have been reviewed within the 45-day window."},
-            ],
+        check_stale_reviews.sync_issues(
+            scan,
+            port,
+            threshold_days=45,
+            current_date=self.ref_date,
         )
 
-    def test_noop_issue_actions_when_total_is_zero_and_none_open(self):
-        """When total == 0 and no open issues exist, ensure label and list issues without mutations."""
+        assert port.created == []
+        assert port.updated == []
+        assert port.closed == [
+            {
+                "number": 12,
+                "comment": (
+                    "All recommendations have been reviewed within the 45-day window."
+                ),
+            },
+            {
+                "number": 45,
+                "comment": (
+                    "All recommendations have been reviewed within the 45-day window."
+                ),
+            },
+        ]
+
+    def test_noop_issue_actions_when_total_is_zero_and_none_open(self) -> None:
+        """
+        When total == 0 and no open issues exist, ensure label and list issues without
+        mutations.
+        """
         port = FakeIssuePort(open_issues=[])
         scan = self._scan(overdue_count=0, invalid_count=0)
-        actions = check_stale_reviews.sync_issues(scan, port, threshold_days=90, current_date=self.ref_date)
-
-        self.assertEqual(actions, [])
-        self.assertEqual(
-            port.calls,
-            [("ensure_label", "review-overdue"), ("list_open_issues", "review-overdue")],
+        actions = check_stale_reviews.sync_issues(
+            scan,
+            port,
+            threshold_days=90,
+            current_date=self.ref_date,
         )
 
-    def test_plan_issue_actions_pure_mapping(self):
-        """plan_issue_actions maps (scan_result, open_issues, threshold_days) to ordered actions."""
-        scan = self._scan(overdue_count=1)
-        actions = check_stale_reviews.plan_issue_actions(scan, [30, 10], 90, current_date=self.ref_date)
-        self.assertEqual(len(actions), 2)
-        self.assertIsInstance(actions[0], check_stale_reviews.UpdateIssueAction)
-        self.assertEqual(actions[0].number, 10)
-        self.assertIsInstance(actions[1], check_stale_reviews.CloseIssueAction)
-        self.assertEqual(actions[1].number, 30)
-        self.assertEqual(actions[1].comment, "Closed in favor of #10.")
+        assert actions == []
+        assert port.calls == [
+            ("ensure_label", "review-overdue"),
+            ("list_open_issues", "review-overdue"),
+        ]
 
-    def test_cli_sync_github_issues_invokes_gh_adapter(self):
+    def test_plan_issue_actions_pure_mapping(self) -> None:
+        """
+        plan_issue_actions maps (scan_result, open_issues, threshold_days) to ordered
+        actions.
+        """
+        scan = self._scan(overdue_count=1)
+        actions = check_stale_reviews.plan_issue_actions(
+            scan,
+            [30, 10],
+            90,
+            current_date=self.ref_date,
+        )
+        assert len(actions) == 2
+        assert isinstance(actions[0], check_stale_reviews.UpdateIssueAction)
+        assert actions[0].number == 10
+        assert isinstance(actions[1], check_stale_reviews.CloseIssueAction)
+        assert actions[1].number == 30
+        assert actions[1].comment == "Closed in favor of #10."
+
+    def test_cli_sync_github_issues_invokes_gh_adapter(self) -> None:
         """CLI --sync-github-issues reconciles issues through the gh CLI adapter."""
         with tempfile.TemporaryDirectory() as tmp:
             work_dir = pathlib.Path(tmp)
@@ -567,13 +775,19 @@ class TestWatchdogIssueLifecycle(unittest.TestCase):
                 env=env,
                 capture_output=True,
                 text=True,
+                check=False,
             )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
+            assert proc.returncode == 0, proc.stderr
             calls = gh_log.read_text(encoding="utf-8").splitlines()
-            self.assertTrue(calls[0].startswith("label create review-overdue "))
-            self.assertTrue(calls[1].startswith("issue list --label review-overdue --state open --json number"))
-            self.assertIn("issue edit 10 --title Recommendation Review Overdue --body-file -", calls[2])
-            self.assertIn("issue close 42 --comment Closed in favor of #10.", calls[3])
+            assert calls[0].startswith("label create review-overdue ")
+            assert calls[1].startswith(
+                "issue list --label review-overdue --state open --json number",
+            )
+            assert (
+                "issue edit 10 --title Recommendation Review Overdue --body-file -"
+                in calls[2]
+            )
+            assert "issue close 42 --comment Closed in favor of #10." in calls[3]
 
 
 if __name__ == "__main__":

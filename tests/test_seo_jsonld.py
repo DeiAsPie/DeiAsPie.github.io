@@ -3,7 +3,7 @@ import json
 import re
 import unittest
 from collections.abc import Mapping
-from typing import TypedDict
+from typing import TypedDict, cast
 
 from hugo_site import ROOT, TINY_PNG, BuildResult, IsolatedSite, Page
 from review_date_cases import case_by_id
@@ -12,7 +12,10 @@ REAL_RECOMMENDATIONS = ROOT / "content" / "recommendations"
 
 SAMPLE = "recommendations/_test_review_sample"
 KEYS = "recommendations/_test_review_keys"
-KEYS_PAGE = "---\ntitle: Test Review Keys\ndate: 2025-01-01\nlastmod: 2025-06-01\n{lines}description: Test fixture\n---\n# Test Review Keys\n"
+KEYS_PAGE = (
+    "---\ntitle: Test Review Keys\ndate: 2025-01-01\nlastmod: 2025-06-01\n"
+    "{lines}description: Test fixture\n---\n# Test Review Keys\n"
+)
 SAMPLE_PAGE = (
     "---\n"
     "title: Test Review Sample\n"
@@ -55,7 +58,10 @@ def _key_pages(pages: dict[str, list[str]]) -> dict[str, str]:
 
 def _extract_meta_content(rendered: str, attr: str, value: str) -> str | None:
     """Return unescaped content of the matching <meta> tag, or None if absent."""
-    pattern = rf'<meta\s+{re.escape(attr)}=["\']?{re.escape(value)}["\']?\s+content=(?:"([^"]*)"|([^\s>]+))'
+    pattern = (
+        rf'<meta\s+{re.escape(attr)}=["\']?{re.escape(value)}["\']?'
+        r'\s+content=(?:"([^"]*)"|([^\s>]+))'
+    )
     match = re.search(pattern, rendered)
     if match is None:
         return None
@@ -70,7 +76,7 @@ def _json_ld(rendered: str) -> JsonLd | None:
         rendered,
         re.DOTALL,
     )
-    return json.loads(match.group(1)) if match else None
+    return cast("JsonLd", json.loads(match.group(1))) if match else None
 
 
 class TestSeoJsonLd(unittest.TestCase):
@@ -97,7 +103,7 @@ class TestSeoJsonLd(unittest.TestCase):
         return self._article(result.page(f"{KEYS}/{slug}"))["dateModified"]
 
     def test_bitwarden_article_jsonld(self) -> None:
-        """Verify recommendation page outputs valid Article JSON-LD with dateModified."""
+        """Verify a recommendation page outputs Article JSON-LD with dateModified."""
         result = self._build(content=("recommendations/bitwarden",))
         assert result.returncode == 0, result.stderr
 
@@ -118,7 +124,10 @@ class TestSeoJsonLd(unittest.TestCase):
         assert rendered == {"bitwarden"}
 
     def test_hugo_rendering_datemodified_precedence(self) -> None:
-        """Verify Hugo template renders Article JSON-LD dateModified reflecting max(lastReviewed, lastmod)."""
+        """Verify the Hugo template renders the Article JSON-LD dateModified.
+
+        It is max(lastReviewed, lastmod).
+        """
         # Case 1: lastReviewed is newer than lastmod -> dateModified is lastReviewed
         result = self._build({SAMPLE: SAMPLE_PAGE.format(lastmod="2025-06-01")})
         assert result.returncode == 0, result.stderr
@@ -137,7 +146,10 @@ class TestSeoJsonLd(unittest.TestCase):
         )
 
     def test_review_date_spellings_give_one_value(self) -> None:
-        """Verify every spelling of the review date key gives the same dateModified in the SEO output."""
+        """Verify the spelling of the review date key does not matter.
+
+        Every spelling gives the same dateModified in the SEO output.
+        """
         spellings = {
             "camel": "lastReviewed",
             "lower": "lastreviewed",
@@ -158,7 +170,10 @@ class TestSeoJsonLd(unittest.TestCase):
                 assert self._date_modified(result, f"spell-{name}") == "2026-08-01"
 
     def test_two_review_date_keys_in_both_listing_orders(self) -> None:
-        """Verify lastReviewed wins over lastreviewed in the SEO output, in both listing orders."""
+        """Verify lastReviewed wins over lastreviewed in the SEO output.
+
+        This holds in both listing orders.
+        """
         pages = {
             "pair-camel-first": [
                 "lastReviewed: 2026-02-10",
@@ -176,7 +191,10 @@ class TestSeoJsonLd(unittest.TestCase):
                 assert self._date_modified(result, slug) == "2026-02-10"
 
     def test_impossible_review_date_under_winning_key_fails_build(self) -> None:
-        """Verify an impossible lastReviewed date stops the Hugo build with the verified error."""
+        """Verify an impossible lastReviewed date stops the Hugo build.
+
+        The build fails with the verified error.
+        """
         result = self._build(
             _key_pages(
                 {
@@ -193,15 +211,24 @@ class TestSeoJsonLd(unittest.TestCase):
             in result.stdout + result.stderr
         )
 
-    def test_time_part_review_date_gives_the_calendar_date_in_dateModified(self):
-        """Verify the SEO output emits the calendar date of a review date with a time part. This pins the current SEO partial; the watchdog and the lint reject the time part."""
+    def test_time_part_review_date_gives_the_calendar_date_in_date_modified(
+        self,
+    ) -> None:
+        """Verify the SEO output emits the calendar date of a timed review date.
+
+        The review date has a time part. This pins the current SEO partial; the
+        watchdog and the lint reject the time part.
+        """
         value = case_by_id("invalid-time-part-with-zone")["dates"][0]["value"]
         result = self._build(_key_pages({"time-part": [f"lastReviewed: {value}"]}))
         assert result.returncode == 0, result.stderr
         assert self._date_modified(result, "time-part") == value.split("T", 1)[0]
 
     def test_jsonld_description_preserves_raw_characters(self) -> None:
-        """Verify JSON-LD description is not double-encoded when description has quotes and ampersands."""
+        """Verify JSON-LD description is not double-encoded.
+
+        The description has quotes and ampersands.
+        """
         raw_desc = 'Privacy & security "essentials" for 2026'
         page = (
             "---\n"
@@ -216,18 +243,31 @@ class TestSeoJsonLd(unittest.TestCase):
         assert self._article(result.page(SAMPLE))["description"] == raw_desc
 
     def test_description_fallback_matches_across_meta_og_and_jsonld(self) -> None:
-        """Verify description fallback matches across meta description, og:description, and Article JSON-LD."""
+        """Verify description fallback matches in every place.
+
+        The places are meta description, og:description, and Article JSON-LD.
+        """
         cases = {
             "from-description": (
-                "---\ntitle: Desc Case\ndate: 2025-01-01\ndescription: Explicit description\nsummary: Ignored summary\n---\nBody text\n",
+                (
+                    "---\ntitle: Desc Case\ndate: 2025-01-01\n"
+                    "description: Explicit description\n"
+                    "summary: Ignored summary\n---\nBody text\n"
+                ),
                 "Explicit description",
             ),
             "from-summary": (
-                "---\ntitle: Summary Case\ndate: 2025-01-01\nsummary: Explicit summary\n---\nBody text\n",
+                (
+                    "---\ntitle: Summary Case\ndate: 2025-01-01\n"
+                    "summary: Explicit summary\n---\nBody text\n"
+                ),
                 "Explicit summary",
             ),
             "from-auto-summary": (
-                "---\ntitle: Auto Summary Case\ndate: 2025-01-01\n---\nAuto summary from body.\n",
+                (
+                    "---\ntitle: Auto Summary Case\ndate: 2025-01-01\n---\n"
+                    "Auto summary from body.\n"
+                ),
                 "Auto summary from body.",
             ),
             "from-site-fallback": (
@@ -264,7 +304,10 @@ class TestSeoJsonLd(unittest.TestCase):
         }
         pages = {
             f"{KEYS}/{slug}": Page(
-                f"---\ntitle: OG Image {slug}\ndate: 2025-01-01\ndescription: OG test\n---\n# OG\n",
+                (
+                    f"---\ntitle: OG Image {slug}\ndate: 2025-01-01\n"
+                    "description: OG test\n---\n# OG\n"
+                ),
                 files=dict.fromkeys(files, TINY_PNG),
             )
             for slug, (files, _) in cases.items()

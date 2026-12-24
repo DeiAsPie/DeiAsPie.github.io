@@ -3,6 +3,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from collections.abc import Mapping
 from unittest import mock
 
 import hugo_site
@@ -12,7 +13,7 @@ import pytest
 class TestSiteCopyContents(unittest.TestCase):
     def test_local_tool_state_never_reaches_the_copy(self) -> None:
         root = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root, True)
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         (root / "hugo.toml").write_text("title = 'x'\n", encoding="utf-8")
         (root / "layouts").mkdir()
         (root / "layouts" / "index.html").write_text("x", encoding="utf-8")
@@ -48,22 +49,34 @@ class TestSiteCopyContents(unittest.TestCase):
 
 
 class TestBuiltSiteOutput(unittest.TestCase):
-    def _build_site_copy(self, pages=None):
+    def _build_site_copy(
+        self,
+        pages: Mapping[str, str | hugo_site.Page] | None = None,
+    ) -> hugo_site.BuildResult:
         """Build an isolated site copy with the given pages; return the result."""
         result = self.enterContext(hugo_site.IsolatedSite(pages=pages)).build()
         assert result.returncode == 0, f"hugo failed: {result.stderr}"
         return result
 
     def test_built_pages_include_referrer_meta_tag(self) -> None:
-        """Built HTML pages include the static strict-origin-when-cross-origin referrer policy."""
+        """Built HTML pages include the static referrer policy.
+
+        The policy is strict-origin-when-cross-origin.
+        """
         html = self._build_site_copy().page("")
-        pattern = r'<meta\b[^>]*name=["\']?referrer["\']?[^>]*content=["\']?strict-origin-when-cross-origin["\']?'
+        pattern = (
+            r'<meta\b[^>]*name=["\']?referrer["\']?'
+            r'[^>]*content=["\']?strict-origin-when-cross-origin["\']?'
+        )
         assert re.search(pattern, html), "Missing referrer meta tag in built index.html"
 
     def test_built_pages_include_fingerprinted_stylesheet_and_deferred_ui_script(
         self,
     ) -> None:
-        """Built HTML pages include fingerprinted SRI stylesheet and deferred UI script, without shallow partials."""
+        """Built HTML pages include fingerprinted SRI assets.
+
+        The stylesheet and the deferred UI script have SRI, without shallow partials.
+        """
         partials_dir = hugo_site.ROOT / "layouts" / "partials"
         assert not (partials_dir / "style.html").exists(), (
             "Shallow style.html partial must be deleted"
@@ -99,7 +112,10 @@ class TestBuiltSiteOutput(unittest.TestCase):
         )
 
     def test_responsive_picture_includes_avif_before_webp(self) -> None:
-        """Built raster <picture> elements emit an image/avif <source> before image/webp and <img>."""
+        """Built raster <picture> elements put AVIF first.
+
+        The image/avif <source> comes before image/webp and <img>.
+        """
 
         src_img = (
             hugo_site.ROOT
@@ -177,7 +193,7 @@ class TestIsolatedSite(unittest.TestCase):
             assert "Bitwarden" in rendered.read_text(encoding="utf-8")
 
     def test_missing_real_content_is_an_error_and_leaves_no_folder(self) -> None:
-        made = []
+        made: list[str] = []
         real_mkdtemp = tempfile.mkdtemp
 
         def recording_mkdtemp() -> str:
@@ -203,7 +219,8 @@ class TestIsolatedSite(unittest.TestCase):
         assert not passed.root.exists()
         assert not result.destination.exists()
 
-        with pytest.raises(ZeroDivisionError), hugo_site.IsolatedSite() as failed:
+        failed = hugo_site.IsolatedSite()
+        with pytest.raises(ZeroDivisionError), failed:
             raise ZeroDivisionError
         assert not failed.root.exists()
 
